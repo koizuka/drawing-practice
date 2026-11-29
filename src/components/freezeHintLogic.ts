@@ -23,11 +23,12 @@ export const MAX_VISIBLE_MS = 4_000;
 
 // Anchor clamp estimates (CSS px) so the pill stays on-screen near edges. The
 // pill is centered above the anchor (translate(-50%, -100%)), so reserve about
-// half its width on each side and its height above. EST_HALF_W is exported so
-// the component can derive the pill's maxWidth from it (keeps the clamp reserve
-// and the rendered width in sync).
-export const EST_HALF_W = 120;
-const EST_ABOVE = 52;
+// half its width on each side and its height above (two short lines: recovery
+// action + Scribble-off tip). EST_HALF_W is exported so the component can
+// derive the pill's maxWidth from it (keeps the clamp reserve and the rendered
+// width in sync).
+export const EST_HALF_W = 140;
+const EST_ABOVE = 90;
 const MARGIN = 8;
 
 export const DEFAULT_THRESHOLDS: FreezeHintThresholds = {
