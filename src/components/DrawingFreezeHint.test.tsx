@@ -58,17 +58,17 @@ describe('evaluateFreezeHint', () => {
     // Top-left corner touch: clamps up to the reserved margins.
     const tl = evaluateFreezeHint(frozen({ client: { x: 0, y: 0 } }), 19_000, TH);
     expect(tl.visible).toBe(true);
-    expect(tl.x).toBe(128); // EST_HALF_W(120) + MARGIN(8)
-    expect(tl.y).toBe(60); //  EST_ABOVE(52) + MARGIN(8)
+    expect(tl.x).toBe(148); // EST_HALF_W(140) + MARGIN(8)
+    expect(tl.y).toBe(116); // EST_ABOVE(108) + MARGIN(8)
 
     // Bottom-right corner touch: clamps to width/height minus reserve.
     const br = evaluateFreezeHint(frozen({ client: { x: 400, y: 300 } }), 19_000, TH);
-    expect(br.x).toBe(400 - 128);
+    expect(br.x).toBe(400 - 148);
     expect(br.y).toBe(300 - 8);
   });
 
   it('centers the pill when the container is too narrow to honor the edge reserve', () => {
-    // width 200 < 2*(EST_HALF_W+MARGIN)=256 → no valid clamp range → center at width/2.
+    // width 200 < 2*(EST_HALF_W+MARGIN)=296 → no valid clamp range → center at width/2.
     const r = evaluateFreezeHint(
       frozen({
         client: { x: 10, y: 150 },

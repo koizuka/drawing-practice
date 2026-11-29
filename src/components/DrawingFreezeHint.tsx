@@ -16,11 +16,12 @@ const HIDDEN: FreezeHintResult = { visible: false, x: 0, y: 0 };
  * Production mitigation for the confirmed Apple Pencil input-freeze bug
  * (see docs/apple-pencil-input-freeze.md). WebKit/iPadOS sometimes stops
  * delivering ALL touch/pointer events page-wide after a long sustained
- * drawing run; the page itself keeps running at 60fps and recovers when the
- * user lifts the pen for ~2s. The user can't tell input died (they keep
- * scribbling, which prolongs it), so we detect the silence in-page and show a
- * non-blocking "lift your pen" hint NEAR where they were drawing (that's where
- * their eyes are while concentrating). It auto-dismisses when input resumes.
+ * drawing run (particularly with iPadOS Scribble enabled); the page itself
+ * keeps running at 60fps and recovers when the user lifts the pen for ~1–2s.
+ * The user can't tell input died (they keep scribbling, which prolongs it), so
+ * we detect the silence in-page and show a non-blocking "lift your pen" +
+ * "turn off Scribble" hint NEAR where they were drawing (that's where their
+ * eyes are while concentrating). It auto-dismisses when input resumes.
  *
  * Why a DOM overlay polled by setInterval (not canvas drawing): redraw is
  * input-driven and never runs during the freeze, but the main thread / timers
@@ -102,9 +103,18 @@ export function DrawingFreezeHint({
       }}
     >
       <Pause size={18} style={{ flexShrink: 0 }} />
-      <Typography variant="body2" sx={{ fontSize: '0.85rem', lineHeight: 1.3 }}>
-        {t('inputFrozenHint')}
-      </Typography>
+      <Box>
+        <Typography variant="body2" sx={{ fontSize: '0.85rem', lineHeight: 1.3 }}>
+          {t('inputFrozenHint')}
+        </Typography>
+        <Typography
+          variant="caption"
+          component="div"
+          sx={{ fontSize: '0.75rem', lineHeight: 1.3, opacity: 0.85, mt: 0.25 }}
+        >
+          {t('inputFrozenHintScribble')}
+        </Typography>
+      </Box>
     </Box>
   );
 }

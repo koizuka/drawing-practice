@@ -22,12 +22,15 @@ export const SILENCE_MS = 4_000;
 export const MAX_VISIBLE_MS = 4_000;
 
 // Anchor clamp estimates (CSS px) so the pill stays on-screen near edges. The
-// pill is centered above the anchor (translate(-50%, -100%)), so reserve about
-// half its width on each side and its height above. EST_HALF_W is exported so
-// the component can derive the pill's maxWidth from it (keeps the clamp reserve
-// and the rendered width in sync).
-export const EST_HALF_W = 120;
-const EST_ABOVE = 52;
+// pill is centered above the anchor (translate(-50%, calc(-100% - 8px))), so
+// reserve about half its width on each side and its height above. At the 280px
+// maxWidth both the recovery message and the Scribble-off tip wrap to ~2 lines
+// each (~4 wrapped lines total, ~88px including padding and the 8px offset), so
+// EST_ABOVE leaves extra headroom for font-metric differences across devices.
+// EST_HALF_W is exported so the component can derive the pill's maxWidth from
+// it (keeps the clamp reserve and the rendered width in sync).
+export const EST_HALF_W = 140;
+const EST_ABOVE = 108;
 const MARGIN = 8;
 
 export const DEFAULT_THRESHOLDS: FreezeHintThresholds = {
