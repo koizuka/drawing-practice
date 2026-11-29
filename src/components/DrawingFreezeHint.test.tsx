@@ -59,7 +59,7 @@ describe('evaluateFreezeHint', () => {
     const tl = evaluateFreezeHint(frozen({ client: { x: 0, y: 0 } }), 19_000, TH);
     expect(tl.visible).toBe(true);
     expect(tl.x).toBe(148); // EST_HALF_W(140) + MARGIN(8)
-    expect(tl.y).toBe(98); //  EST_ABOVE(90) + MARGIN(8)
+    expect(tl.y).toBe(116); // EST_ABOVE(108) + MARGIN(8)
 
     // Bottom-right corner touch: clamps to width/height minus reserve.
     const br = evaluateFreezeHint(frozen({ client: { x: 400, y: 300 } }), 19_000, TH);
