@@ -194,6 +194,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
+    # Same group as ai-review so overlapping runs for one PR cannot both post.
+    concurrency:
+      group: dependabot-ai-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - name: Post the assessment
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
