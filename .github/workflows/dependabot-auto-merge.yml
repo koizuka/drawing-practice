@@ -11,9 +11,9 @@ name: Dependabot auto-merge
 # push workflows, so CI would not run on main after the merge.
 # Required Dependabot secrets (Settings > Secrets and variables > Dependabot):
 #   AUTOMERGE_APP_CLIENT_ID   - Client ID of the GitHub App
-#                               (Contents, Pull requests, Workflows: write;
-#                               Workflows is needed to merge github-actions
-#                               updates that touch .github/workflows/)
+#                               (Contents, Pull requests: write; Workflows
+#                               is not needed since only npm tooling updates
+#                               are auto-merged)
 #   AUTOMERGE_APP_PRIVATE_KEY - Private key of the GitHub App
 
 on:
@@ -60,7 +60,6 @@ jobs:
           private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-          permission-workflows: write
 
       - name: Enable auto-merge
         if: steps.tooling.outputs.ok == 'true'
