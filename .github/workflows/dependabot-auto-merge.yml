@@ -2,8 +2,10 @@ name: Dependabot auto-merge
 
 # Enable auto-merge on Dependabot PRs that only update build-time tooling
 # (TypeScript compiler, type definitions, linters, test tools), except
-# semver-major updates. These are fully verified by CI; anything that can
-# change the built app (UI libraries, CSS, bundler) stays manual.
+# semver-major updates. These are fully verified by CI. Vite and its plugins,
+# and the icon set (lucide-react), are also allowed for patch/minor updates,
+# as are GitHub Actions updates. Anything else that can change the built app
+# (React, MUI, three.js, dexie) stays manual.
 # The PR is merged only after the required status checks pass.
 #
 # Auto-merge is enabled with a GitHub App installation token instead of
@@ -11,9 +13,9 @@ name: Dependabot auto-merge
 # push workflows, so CI would not run on main after the merge.
 # Required Dependabot secrets (Settings > Secrets and variables > Dependabot):
 #   AUTOMERGE_APP_CLIENT_ID   - Client ID of the GitHub App
-#                               (Contents, Pull requests: write; Workflows
-#                               is not needed since only npm tooling updates
-#                               are auto-merged)
+#                               (Contents, Pull requests, Workflows: write;
+#                               Workflows is needed to merge github-actions
+#                               updates that touch .github/workflows/)
 #   AUTOMERGE_APP_PRIVATE_KEY - Private key of the GitHub App
 
 on:
@@ -36,14 +38,18 @@ jobs:
         id: tooling
         if: steps.meta.outputs.update-type != 'version-update:semver-major'
         env:
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
           NAMES: ${{ steps.meta.outputs.dependency-names }}
         run: |
-          tooling='^(typescript|@types/.+|typescript-eslint|@typescript-eslint/.+|eslint|eslint-(plugin|config)-.+|@eslint/.+|globals|oxlint|oxlint-.+|oxfmt|@biomejs/.+|prettier|vitest|@vitest/.+|@testing-library/.+|jsdom|happy-dom)$'
+          tooling='^(typescript|@types/.+|typescript-eslint|@typescript-eslint/.+|eslint|eslint-(plugin|config)-.+|@eslint/.+|globals|oxlint|oxlint-.+|oxfmt|@biomejs/.+|prettier|vitest|@vitest/.+|@testing-library/.+|jsdom|happy-dom|vite|@vitejs/.+|lucide-react)$'
           ok=true
           [ -n "$NAMES" ] || ok=false
           IFS=',' read -ra names <<< "$NAMES"
           for name in "${names[@]}"; do
             name="${name//[[:space:]]/}"
+            if [[ "$ECOSYSTEM" == "github_actions" ]]; then
+              continue
+            fi
             if [[ ! "$name" =~ $tooling ]]; then
               echo "Not tooling, leaving for manual review: $name"
               ok=false
@@ -60,6 +66,7 @@ jobs:
           private-key: ${{ secrets.AUTOMERGE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: write
 
       - name: Enable auto-merge
         if: steps.tooling.outputs.ok == 'true'
