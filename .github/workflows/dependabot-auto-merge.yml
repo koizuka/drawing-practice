@@ -84,16 +84,20 @@ jobs:
   #
   # Prompt-injection hardening: release notes are written by the package
   # author and are untrusted. Claude gets read-only file tools only (no Bash,
-  # no network, no GitHub write tools) and returns a JSON verdict; a separate
-  # step posts the comment with GITHUB_TOKEN.
+  # no network, no GitHub MCP tools), runs in a job whose GITHUB_TOKEN is
+  # read-only, and returns a JSON verdict; a separate job with
+  # pull-requests: write posts the comment.
   # Requires the Dependabot secret CLAUDE_CODE_OAUTH_TOKEN (skipped if unset).
   ai-review:
     needs: auto-merge
     if: needs.auto-merge.result == 'success' && needs.auto-merge.outputs.eligible != 'true'
     runs-on: ubuntu-latest
+    # Read-only on purpose: nothing Claude is tricked into can write to GitHub.
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: read
+    outputs:
+      result: ${{ steps.claude.outputs.structured_output }}
     concurrency:
       group: dependabot-ai-review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
@@ -114,7 +118,11 @@ jobs:
             exit 0
           fi
           marker="<!-- dependabot-ai-review: ${TITLE} -->"
-          if gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate --jq '.[].body' | grep -qF -- "$marker"; then
+          # Only trust markers posted by this workflow (github-actions[bot]),
+          # so a commenter cannot suppress the review with a forged marker.
+          if gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
+              --jq '.[] | select(.user.login == "github-actions[bot]") | .body' \
+              | grep -F -- "$marker" > /dev/null; then
             echo "Already reviewed: $TITLE"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
@@ -177,14 +185,20 @@ jobs:
           claude_args: >-
             --max-turns 30
             --allowedTools "Read,Grep,Glob"
-            --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task"
+            --disallowedTools "Bash,Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Task,mcp__github,mcp__github_comment,mcp__github_inline_comment,mcp__github_file_ops,mcp__github_ci"
             --json-schema '{"type":"object","additionalProperties":false,"required":["verdict","summary","items"],"properties":{"verdict":{"type":"string","enum":["likely-safe","needs-review"]},"summary":{"type":"string"},"items":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["change","affects_repo","evidence"],"properties":{"change":{"type":"string"},"affects_repo":{"type":"boolean"},"evidence":{"type":"string"}}}}}}'
 
+  ai-review-comment:
+    needs: ai-review
+    if: needs.ai-review.outputs.result != ''
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
       - name: Post the assessment
-        if: steps.existing.outputs.skip == 'false'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          RESULT: ${{ steps.claude.outputs.structured_output }}
+          RESULT: ${{ needs.ai-review.outputs.result }}
           TITLE: ${{ github.event.pull_request.title }}
         with:
           script: |
