@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       eligible: ${{ steps.tooling.outputs.ok }}
+      updates: ${{ steps.meta.outputs.updated-dependencies-json }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -98,32 +99,60 @@ jobs:
       pull-requests: read
     outputs:
       result: ${{ steps.claude.outputs.structured_output }}
+      marker: ${{ steps.existing.outputs.marker }}
     concurrency:
       group: dependabot-ai-review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
     steps:
-      # Review once per update (the PR title carries the versions), not on
-      # every Dependabot rebase.
+      # Review once per update, not on every Dependabot rebase. The key is a
+      # hash of the updated "name@newVersion" pairs from fetch-metadata, so it
+      # changes when Dependabot moves the PR to a newer version but not when
+      # it merely rewords the title (e.g. appending "across 1 directory").
+      # It also covers lockfile-only security updates of transitive deps,
+      # which do not touch package.json. If the metadata is unavailable or
+      # incomplete, fall back to the lines the PR adds (any file); if even
+      # that is empty, key on the head commit so an update is re-reviewed
+      # rather than silently skipped.
       - name: Check for an existing review of this update
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           PR: ${{ github.event.pull_request.number }}
-          TITLE: ${{ github.event.pull_request.title }}
+          UPDATES: ${{ needs.auto-merge.outputs.updates }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [[ "$HAS_TOKEN" != "true" ]]; then
             echo "CLAUDE_CODE_OAUTH_TOKEN is not a Dependabot secret; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          marker="<!-- dependabot-ai-review: ${TITLE} -->"
+          # Every entry must carry a non-empty dependencyName and newVersion;
+          # otherwise jq fails and the diff fallback is used.
+          if ! ids=$(jq -er '
+                if type == "array" and length > 0
+                   and all(.[]; (.dependencyName | type == "string" and . != "")
+                            and (.newVersion | type == "string" and . != ""))
+                then map("\(.dependencyName)@\(.newVersion)") | sort | join(",")
+                else error("incomplete metadata") end' <<< "$UPDATES" 2>/dev/null); then
+            echo "No usable updated-dependencies-json; keying on the PR diff."
+            diff=$(gh pr diff "$PR" -R "$GITHUB_REPOSITORY")
+            ids=$(printf '%s\n' "$diff" | grep -E '^\+[^+]' | LC_ALL=C sort || true)
+          fi
+          if [[ -z "$ids" ]]; then
+            echo "Could not derive an update key; keying on the head commit."
+            ids="head:${HEAD_SHA}"
+          fi
+          echo "Update key source: $ids" | head -c 2000; echo
+          key=$(printf '%s' "$ids" | sha256sum | cut -c1-16)
+          marker="<!-- dependabot-ai-review: ${key} -->"
+          echo "marker=$marker" >> "$GITHUB_OUTPUT"
           # Only trust markers posted by this workflow (github-actions[bot]),
           # so a commenter cannot suppress the review with a forged marker.
           if gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
               --jq '.[] | select(.user.login == "github-actions[bot]") | .body' \
               | grep -F -- "$marker" > /dev/null; then
-            echo "Already reviewed: $TITLE"
+            echo "Already reviewed: $key"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -203,10 +232,10 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           RESULT: ${{ needs.ai-review.outputs.result }}
-          TITLE: ${{ github.event.pull_request.title }}
+          MARKER: ${{ needs.ai-review.outputs.marker }}
         with:
           script: |
-            const marker = `<!-- dependabot-ai-review: ${process.env.TITLE} -->`;
+            const marker = process.env.MARKER;
             let r;
             try {
               r = JSON.parse(process.env.RESULT);
