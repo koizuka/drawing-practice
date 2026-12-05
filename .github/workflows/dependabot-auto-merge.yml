@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       eligible: ${{ steps.tooling.outputs.ok }}
+      updates: ${{ steps.meta.outputs.updated-dependencies-json }}
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
@@ -104,24 +105,33 @@ jobs:
       cancel-in-progress: true
     steps:
       # Review once per update, not on every Dependabot rebase. The key is a
-      # hash of the dependency lines added to package.json, so it changes when
-      # Dependabot moves the PR to a newer version but not when it merely
-      # rewords the title (e.g. appending "across 1 directory").
+      # hash of the updated "name@newVersion" pairs from fetch-metadata, so it
+      # changes when Dependabot moves the PR to a newer version but not when
+      # it merely rewords the title (e.g. appending "across 1 directory").
+      # It also covers lockfile-only security updates of transitive deps,
+      # which do not touch package.json. If the metadata is unavailable, fall
+      # back to the lines the PR adds to package.json / package-lock.json.
       - name: Check for an existing review of this update
         id: existing
         env:
           GH_TOKEN: ${{ github.token }}
           HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           PR: ${{ github.event.pull_request.number }}
+          UPDATES: ${{ needs.auto-merge.outputs.updates }}
         run: |
           if [[ "$HAS_TOKEN" != "true" ]]; then
             echo "CLAUDE_CODE_OAUTH_TOKEN is not a Dependabot secret; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          key=$(gh pr diff "$PR" -R "$GITHUB_REPOSITORY" \
-            | awk '/^diff --git /{keep = ($0 ~ /package\.json$/)} keep && /^\+[^+]/' \
-            | sort | sha256sum | cut -c1-16)
+          if ! ids=$(jq -er 'map("\(.dependencyName)@\(.newVersion)") | sort | join(",") | select(. != "")' <<< "$UPDATES" 2>/dev/null); then
+            echo "No usable updated-dependencies-json; keying on the package*.json diff."
+            ids=$(gh pr diff "$PR" -R "$GITHUB_REPOSITORY" \
+              | awk '/^diff --git /{keep = ($0 ~ /package(-lock)?\.json$/)} keep && /^\+[^+]/' \
+              | sort)
+          fi
+          echo "Update key source: $ids" | head -c 2000; echo
+          key=$(printf '%s' "$ids" | sha256sum | cut -c1-16)
           marker="<!-- dependabot-ai-review: ${key} -->"
           echo "marker=$marker" >> "$GITHUB_OUTPUT"
           # Only trust markers posted by this workflow (github-actions[bot]),
