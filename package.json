@@ -17,7 +17,7 @@
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.1",
     "@mui/material": "^9.6.0",
-    "@pixiv/three-vrm": "^3.6.0",
+    "@pixiv/three-vrm": "^3.6.1",
     "dexie": "^4.4.7",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
