@@ -6,6 +6,8 @@ name: Dependabot auto-merge
 # and the icon set (lucide-react), are also allowed for patch/minor updates,
 # as are GitHub Actions updates. Anything else that can change the built app
 # (React, MUI, three.js, dexie) stays manual.
+# Any semver-patch update is also auto-merged, whatever the dependency
+# (CI still has to pass).
 # The PR is merged only after the required status checks pass.
 #
 # Auto-merge is enabled with a GitHub App installation token instead of
@@ -43,6 +45,7 @@ jobs:
         env:
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
           NAMES: ${{ steps.meta.outputs.dependency-names }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
         run: |
           tooling='^(typescript|@types/.+|typescript-eslint|@typescript-eslint/.+|eslint|eslint-(plugin|config)-.+|@eslint/.+|globals|oxlint|oxlint-.+|oxfmt|@biomejs/.+|prettier|vitest|@vitest/.+|@testing-library/.+|jsdom|happy-dom|vite|@vitejs/.+|lucide-react)$'
           ok=true
@@ -53,7 +56,7 @@ jobs:
             if [[ "$ECOSYSTEM" == "github_actions" ]]; then
               continue
             fi
-            if [[ ! "$name" =~ $tooling ]]; then
+            if [[ "$UPDATE_TYPE" != 'version-update:semver-patch' && ! "$name" =~ $tooling ]]; then
               echo "Not tooling, leaving for manual review: $name"
               ok=false
             fi
