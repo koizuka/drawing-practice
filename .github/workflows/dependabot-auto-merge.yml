@@ -185,7 +185,7 @@ jobs:
         if: steps.existing.outputs.skip == 'false'
         id: claude
         timeout-minutes: 10
-        uses: anthropics/claude-code-action@865bb43f22cdd55c6a5da7496b08836728729826 # v1.0.267
+        uses: anthropics/claude-code-action@4845bacbb38b3c4b15d948f035349786f678e068 # v1.0.267
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
