@@ -18,6 +18,7 @@ When a new UI is added or an existing one is changed, check it against these pri
   3. `flex: 1` spacer
   4. View / navigation button group (grid, flip, zoom-reset, fullscreen, gallery, etc.)
 - **Exception**: DrawingPanel の reference-collapse トグルだけは toolbar の **左端** (Close/title 相当の位置) に置く。横長レイアウトでドローパネルが画面右側にあるため、左端がそのままリファレンス/ドローイング境界の真横になり、`PanelLeftOpen/Close` のアイコン方向とも一致するため。縦長でも同じ位置に置くことで、orientation を切り替えてもユーザーがトグル位置を覚えやすくする。
+- **Collapse must not reorder or shift shared buttons**: controls that appear on the DrawingPanel toolbar only while the reference is collapsed (stand-ins for the unreachable reference toolbar: mask reveal) go at the **head of the right-aligned view group**, right after the `flex: 1` spacer. They then only consume spacer width — drawing tools keep their offset from the left edge, the rest of the view group from the right edge. Never insert them among the left-aligned buttons.
 
 ## 2. The three-tier button model
 
@@ -77,6 +78,7 @@ When you add a major operation, consciously decide whether it should be reachabl
 The current asymmetries are **deliberate role separations**, not oversights:
 
 - **Gallery entry exists only in DrawingPanel** — the drawing side owns the user's session output, so navigating to "previously saved drawings" belongs there.
+- **The grid button exists only in DrawingPanel** — the grid is shared by both panels, and the drawing toolbar is the one visible in both layouts, so the button keeps its place when the reference is collapsed.
 - **Guide-line operations exist only in ReferencePanel** — guides are anchored to the reference's coordinate space.
 - **"Use this reference" exists only inside Gallery** — it's a navigation choice from a record, not a panel-resident operation.
 

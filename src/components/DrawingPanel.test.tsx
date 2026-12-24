@@ -9,6 +9,7 @@ import { useTimer, type TimerHandle } from '../hooks/useTimer';
 import { StrokeManager } from '../drawing/StrokeManager';
 import { VideoSyncBridge } from '../utils/videoSyncBridge';
 import type { ReferenceSnapshot } from '../drawing/types';
+import { t } from '../i18n';
 
 vi.mock('../storage', () => ({
   saveDrawing: vi.fn().mockResolvedValue(undefined),
@@ -964,6 +965,36 @@ describe('DrawingPanel reference underlay + mask stand-in', () => {
     expect(btn).not.toBeNull();
     fireEvent.click(btn!);
     expect(guidesRef.current!.masksHidden).toBe(false);
+  });
+
+  it('keeps the shared toolbar buttons in the same order when collapsed', () => {
+    const buttons = (c: HTMLElement) =>
+      Array.from(c.querySelectorAll('button')).map(
+        (b) => b.getAttribute('aria-label') ?? b.querySelector('svg')?.getAttribute('class') ?? '',
+      );
+    const props = {
+      onToggleReferenceCollapsed: vi.fn(),
+      underlayImageUrl: 'https://example.com/ref.png',
+    };
+    const addMask = () => act(() => guidesRef.current!.addMask(0, 0, 50, 50));
+
+    const expanded = setup(props);
+    addMask();
+    const expandedOrder = buttons(expanded.container);
+    expanded.unmount();
+
+    const collapsed = setup({ ...props, initialReferenceCollapsed: true });
+    addMask();
+    const collapsedOrder = buttons(collapsed.container);
+
+    // The grid button is always here; the mask reveal stand-in is the only
+    // insertion, at the head of the right-aligned view group. Index 0 is the
+    // collapse toggle, whose own label changes.
+    expect(expandedOrder).toContain(t('gridMenu'));
+    const at = collapsedOrder.indexOf(t('gridMenu')) - 1;
+    expect(at).toBeGreaterThan(collapsedOrder.indexOf('Clear all & reset timer'));
+    expect(collapsedOrder.splice(at, 1)).toEqual([t('revealMasks')]);
+    expect(collapsedOrder.slice(1)).toEqual(expandedOrder.slice(1));
   });
 
   it('passes the effective (peek-aware) hidden state to the canvas', () => {

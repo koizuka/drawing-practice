@@ -358,9 +358,10 @@ Extract the Phase 1 Eye button into `MaskRevealButton` (props: `masksHidden`,
 
 The Eye button lives on the reference toolbar. When the reference panel is
 collapsed that toolbar is unreachable, yet the underlay makes collapsed +
-masked the natural full-screen mode. Do what `GridModePopoverButton` already
-does: render `MaskRevealButton` on the drawing toolbar **only while
-`referenceCollapsed && masks.length > 0`**, right after the grid stand-in.
+masked the natural full-screen mode. So
+render `MaskRevealButton` on the drawing toolbar **only while
+`referenceCollapsed && masks.length > 0`**, at the head of the
+right-aligned view group, just before the grid button.
 Record the reason inline, referencing ui-design-principles §8.
 
 ## Tests
