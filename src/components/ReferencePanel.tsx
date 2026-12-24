@@ -75,7 +75,6 @@ import {
 } from '../utils/sketchfab';
 
 import { useGuides } from '../guides/useGuides';
-import { GridModePopoverButton } from './GridModePopoverButton';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { t } from '../i18n';
 import type { Stroke } from '../drawing/types';
@@ -193,7 +192,6 @@ export function ReferencePanel({
     grid,
     lines,
     version: guideVersion,
-    setGridMode,
     addLine,
     removeLine,
     clearLines,
@@ -944,8 +942,6 @@ export function ReferencePanel({
             </IconButton>
           </ToolbarTooltip>
         )}
-
-        <GridModePopoverButton grid={grid} onSetGridMode={setGridMode} />
 
         {!isYouTube && (
           <ToolbarTooltip title={t('flipHorizontal')}>

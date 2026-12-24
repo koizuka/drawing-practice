@@ -811,7 +811,9 @@ export function DrawingPanel({
         sx={{
           display: 'flex',
           alignItems: 'center',
-          gap: 0.5,
+          // Tighter than the reference toolbar's 0.5: with every button shown,
+          // half an iPad mini in landscape (566px) would otherwise overflow.
+          gap: 0.25,
           px: 1,
           py: 0.5,
           borderBottom: '1px solid #ddd',
@@ -875,27 +877,6 @@ export function DrawingPanel({
                 <ToolbarTooltip title={tooltip}>
                   {collapseLocked ? <span>{button}</span> : button}
                 </ToolbarTooltip>
-                {/* Grid controls live on the reference toolbar (ui-design-principles
-                  §8), but that toolbar is unreachable while the reference panel is
-                  collapsed — the drawing side stands in for it only then. */}
-                {referenceCollapsed && (
-                  <GridModePopoverButton grid={grid} onSetGridMode={setGridMode} />
-                )}
-                {/* Same stand-in rule for the mask reveal/peek button
-                  (ui-design-principles §8: masks belong to the reference side,
-                  so the drawing side only mirrors it while the reference toolbar
-                  is unreachable). Collapsed + underlay + masks is the natural
-                  full-screen "draw inside the frame" mode, and the answer check
-                  must stay reachable there. Add/clear masks stay reference-only. */}
-                {referenceCollapsed && masks.length > 0 && (
-                  <MaskRevealButton
-                    masksHidden={masksHidden}
-                    peeking={masksPeeking}
-                    onToggle={() => setMasksHidden(!masksHidden)}
-                    onPeekStart={() => setMasksPeeking(true)}
-                    onPeekEnd={() => setMasksPeeking(false)}
-                  />
-                )}
                 <Box sx={{ width: '1px', height: 24, bgcolor: '#ddd', mx: 0.5 }} />
               </>
             );
@@ -1012,6 +993,26 @@ export function DrawingPanel({
         <Box sx={{ flex: 1 }} />
 
         {/* View */}
+        {/* Stand-in for the reference toolbar's mask reveal button, which is
+            unreachable while the reference panel is collapsed
+            (ui-design-principles §8). It goes first in this right-aligned group
+            so it only eats into the spacer and shifts no other button.
+            Collapsed + underlay + masks is the natural full-screen "draw inside
+            the frame" mode, so the answer check must stay reachable there;
+            add/clear masks stay reference-only. */}
+        {referenceCollapsed && masks.length > 0 && (
+          <MaskRevealButton
+            masksHidden={masksHidden}
+            peeking={masksPeeking}
+            onToggle={() => setMasksHidden(!masksHidden)}
+            onPeekStart={() => setMasksPeeking(true)}
+            onPeekEnd={() => setMasksPeeking(false)}
+          />
+        )}
+        {/* The grid is shared by both panels. Its only button lives here, on the
+            toolbar that stays visible in both layouts, so it doesn't jump
+            between panels when the reference is collapsed. */}
+        <GridModePopoverButton grid={grid} onSetGridMode={setGridMode} />
         {underlayImageUrl && (
           <ToolbarTooltip title={underlayEnabled ? t('underlayHide') : t('underlayShow')}>
             <IconButton
