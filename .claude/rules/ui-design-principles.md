@@ -18,6 +18,11 @@ When a new UI is added or an existing one is changed, check it against these pri
   3. `flex: 1` spacer
   4. View / navigation button group (grid, flip, zoom-reset, fullscreen, gallery, etc.)
 - **Exception**: DrawingPanel の reference-collapse トグルだけは toolbar の **左端** (Close/title 相当の位置) に置く。横長レイアウトでドローパネルが画面右側にあるため、左端がそのままリファレンス/ドローイング境界の真横になり、`PanelLeftOpen/Close` のアイコン方向とも一致するため。縦長でも同じ位置に置くことで、orientation を切り替えてもユーザーがトグル位置を覚えやすくする。
+- **DrawingPanel: left cluster vs right cluster**. In landscape the left cluster slides with the panel edge when the reference is collapsed; the right cluster stays fixed at the screen edge. Choose by meaning:
+  - **Left = drawing and editing**: changes the strokes or decides where they go (pen, erase, layers, animation frames, undo / redo / clear). Layers and animation open panels, but they belong here because they pick the layer / frame being drawn on.
+  - **Right = how it looks, plus session data**: leaves the strokes untouched (grid, underlay, pinch-rotation lock, zoom reset), then timer / save / gallery.
+  - The collapse toggle is the exception described above.
+- **One button, one toolbar**: a button that unmounts from one panel's toolbar and mounts in the other's jumps instead of sliding with its cluster. Prefer a single permanent home on the drawing toolbar for controls shared by both panels (as the grid does). Known exception: the mask reveal button, which stays beside the add/clear mask tools while the reference is visible; a permanent slot would also overflow half an iPad mini in landscape.
 - **Collapse must not reorder or shift shared buttons**: controls that appear on the DrawingPanel toolbar only while the reference is collapsed (stand-ins for the unreachable reference toolbar: mask reveal) go at the **head of the right-aligned view group**, right after the `flex: 1` spacer. They then only consume spacer width — drawing tools keep their offset from the left edge, the rest of the view group from the right edge. Never insert them among the left-aligned buttons.
 
 ## 2. The three-tier button model
