@@ -152,9 +152,11 @@ jobs:
           echo "marker=$marker" >> "$GITHUB_OUTPUT"
           # Only trust markers posted by this workflow (github-actions[bot]),
           # so a commenter cannot suppress the review with a forged marker.
-          if gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
-              --jq '.[] | select(.user.login == "github-actions[bot]") | .body' \
-              | grep -F -- "$marker" > /dev/null; then
+          # Fetch first: an API failure must fail the step, not read as
+          # "no existing review" and post a duplicate.
+          comments=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+          if grep -F -- "$marker" <<< "$comments" > /dev/null; then
             echo "Already reviewed: $key"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
