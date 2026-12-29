@@ -37,7 +37,7 @@ Drawings without a structured `reference` field fall into a single legacy `そ�
 - `'image'` source — resolves Blob from `urlHistory` via `ReferenceInfo.url`. If the entry has been evicted, `SplitLayout` surfaces a Snackbar warning instead.
 - `'sketchfab'` with `imageUrl` set — saved screenshot restored directly into `fixed` mode. Iframe stays mounted in fixed mode so "Change angle" can still switch back into browse with the model already loaded.
 - Legacy Sketchfab drawings without `imageUrl` — fall back to original browse-only restore.
-- `'trace-template'` — `canLoadReference` returns true unconditionally (the bundle is always available). "Use this reference" restores the template in fixed mode without importing the saved drawing's strokes or scores.
+- `'trace-template'` — `canLoadReference` checks for a non-empty `templateId`. "Use this reference" can display the template only if `getBundledTemplate(id)` still finds it in the bundle. This action does not import the saved drawing's strokes or scores.
 
 ## Enlarged preview + "Continue this drawing"
 
