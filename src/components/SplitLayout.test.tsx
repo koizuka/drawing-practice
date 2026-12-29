@@ -4,6 +4,7 @@ import { SplitLayout } from './SplitLayout';
 import { loadDraft, saveDraft } from '../storage/sessionStore';
 import { saveDrawing } from '../storage';
 import type { SessionDraft } from '../storage/db';
+import { concentricTemplate } from '../templates/concentric';
 
 vi.mock('../storage/sessionStore', () => ({
   saveDraft: vi.fn().mockResolvedValue(undefined),
@@ -357,6 +358,52 @@ describe('SplitLayout', () => {
 
     afterEach(() => {
       loadDraftMock.mockResolvedValue(undefined);
+    });
+
+    it('restores trace scores through undo, autosave, redo and a gallery save', async () => {
+      const template = concentricTemplate;
+      const stroke = { points: template.strokes[0].points, timestamp: 1000 };
+      const trace: SessionDraft['trace'] = {
+        templateId: template.id,
+        totalStrokes: 5,
+        attemptHistory: [[1000, 0, 1.5]],
+        scores: [{ templateStrokeIdx: 0, attempts: 2, bestErrorPct: 0.5 }],
+        totalCovered: 1,
+        overallBestPct: 0.5,
+      };
+      loadDraftMock.mockResolvedValueOnce({
+        id: 1,
+        coordVersion: 2,
+        strokes: [stroke],
+        redoStack: [],
+        elapsedMs: 1000,
+        source: 'trace-template',
+        referenceInfo: {
+          source: 'trace-template',
+          templateId: template.id,
+          title: 'Rings',
+          author: '',
+        },
+        referenceImageData: null,
+        guideState: { grid: { mode: 'none' }, lines: [] },
+        updatedAt: new Date(),
+        trace,
+      });
+      const { container } = render(<SplitLayout />);
+      const badge = await screen.findByLabelText('Traced');
+      await waitFor(() => expect(badge).toHaveTextContent('Traced 1/5'));
+      expect(badge).toHaveTextContent('Best 0.5%');
+      vi.mocked(saveDraft).mockClear();
+      fireEvent.click(container.querySelector('svg.lucide-undo-2')!.closest('button')!);
+      expect(badge).toHaveTextContent('Traced 0/5');
+      const draft = vi.mocked(saveDraft).mock.calls.at(-1)![0];
+      expect(draft.redoStack[0].timestamp).toBe(1000);
+      expect(draft.trace).toEqual({ ...trace, totalCovered: 0, overallBestPct: null });
+      fireEvent.click(container.querySelector('svg.lucide-redo-2')!.closest('button')!);
+      expect(badge).toHaveTextContent('Best 0.5%');
+      vi.mocked(saveDrawing).mockClear();
+      fireEvent.click(container.querySelector('svg.lucide-save')!.closest('button')!);
+      await waitFor(() => expect(vi.mocked(saveDrawing).mock.calls.at(-1)?.[5]).toEqual(trace));
     });
 
     it('restores strokes, elapsed time, and URL reference from a saved draft', async () => {

@@ -1,11 +1,22 @@
 import { createContext } from 'react';
 import type { Stroke } from '../drawing/types';
 import type { StrokeManager } from '../drawing/StrokeManager';
-import type { TemplateScore, TraceFeedback, TraceStroke } from './types';
+import type { TraceTemplate } from '../templates/types';
+import type { TemplateScore, TraceFeedback, TraceSnapshot, TraceStroke } from './types';
 
 export interface TraceScoringValue {
   /** Set the active template strokes; clears all scoring history. */
   setTemplate: (strokes: readonly TraceStroke[] | null) => void;
+  getSnapshot: (
+    template: TraceTemplate,
+    strokes: readonly Stroke[],
+    redoStack?: readonly Stroke[],
+  ) => TraceSnapshot | undefined;
+  restoreSnapshot: (
+    template: TraceTemplate,
+    snapshot: TraceSnapshot,
+    strokeManager: StrokeManager,
+  ) => void;
   /** Current per-template-stroke scores. */
   scores: readonly TemplateScore[];
   /** Latest deviation feedback, or null. */

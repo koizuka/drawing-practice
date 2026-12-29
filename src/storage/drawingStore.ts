@@ -20,12 +20,16 @@ export async function saveDrawing(
   reference: ReferenceInfo | null,
   elapsedMs: number,
   doc?: DocSnapshot,
+  trace?: DrawingRecord['trace'],
 ): Promise<number> {
   const id = await db.drawings.add({
     strokes: quantizeStrokesForStorage(strokes),
     // Default layer / frame state ⇒ omitted, so plain drawings stay
     // byte-identical to pre-layer records.
     ...docStateForStorage(doc),
+    ...(trace && reference?.source === 'trace-template' && trace.templateId === reference.templateId
+      ? { trace }
+      : {}),
     thumbnail,
     referenceInfo: reference?.title ?? '',
     reference: reference ?? undefined,

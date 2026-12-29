@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { Stroke } from '../drawing/types';
 import type { StoredDocFields } from '../drawing/docState';
+import type { TraceSnapshot } from '../trace/types';
 import type { GuideLine, GridSettings, MaskRect } from '../guides/types';
 import type { ReferenceInfo, ReferenceSource } from '../types';
 import type { PexelsLastSearch, PexelsOrientationFilter } from '../utils/pexels';
@@ -30,6 +31,7 @@ export interface DrawingRecord extends StoredDocFields {
   thumbnail: string; // data URL (PNG)
   referenceInfo: string; // legacy: plain string description
   reference?: ReferenceInfo; // structured reference info (v2)
+  trace?: TraceSnapshot;
   createdAt: Date;
   elapsedMs: number; // drawing time in milliseconds
   /** See COORD_VERSION_CURRENT. */
@@ -43,6 +45,7 @@ export interface SessionDraft extends StoredDocFields {
   elapsedMs: number;
   source: ReferenceSource;
   referenceInfo: ReferenceInfo | null;
+  trace?: TraceSnapshot;
   referenceImageData: string | null; // base64 data URL for images that don't survive reload
   guideState: {
     grid: GridSettings;
@@ -340,6 +343,7 @@ db.version(16).stores({
 // single default layer, healed by sanitizeLayerState on load. Same for
 // animation frames (frames / currentFrameId / fps on both tables, per-stroke
 // frameId): absent ≡ one default frame, healed by sanitizeFrameState.
+// Optional trace snapshots on drafts and drawings are also unindexed.
 db.version(17).stores({
   drawings: '++id, createdAt',
   session: 'id',

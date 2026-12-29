@@ -94,10 +94,10 @@ In portrait, the picker occupies the full viewport and hides the still-mounted d
 - `referenceWillReportSize` (`splitLayoutHelpers.ts`) includes `'trace-template'` so `pendingCameraRef` defers the camera restore until after the viewer's `loadContent(0,0,1)`.
 - `galleryGrouping.canLoadReference` and `SplitLayout.handleLoadReference` both have trace-template branches so "Use this reference" in the gallery restores the active template into fixed mode.
 - `urlHistory` is NOT touched for trace templates — the bundle is enough and the dropdown stays free of trace entries.
+- Drafts and gallery drawings can carry a `TraceSnapshot`. Its `scores` hold lifetime counts and best errors, including undone targets. `attemptHistory` keeps only timestamps still on the canvas or in a draft's redo stack. The gallery summary counts only targets present on the canvas at save time.
+- On restore, the template ID and stroke count must match. `syncAttempts` rebuilds the live scores, replacement map and dimmed timestamps after `loadState`. Only the last visible feedback stroke needs its deviation geometry regenerated. Older records without a snapshot leave strokes untracked.
 
 ## Out of scope (future work)
 
 - SVG file import / external user-supplied templates
-- Persisting `attemptHistory` / `allTimeStats` across reload (currently session-only — strokes persist via autosave but their scoring history does not, so a reloaded traced stroke becomes an "untracked free stroke")
-- Trace-template-aware gallery view ("past best %" displayed on saved drawings)
 - Ghost mode (briefly flash the template then hide for memorization practice)

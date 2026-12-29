@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { quantizeStrokesForStorage } from './drawingStore';
 import type { Stroke } from '../drawing/types';
+import type { DrawingRecord } from './db';
 
 describe('quantizeStrokesForStorage', () => {
   it('rounds coordinates to 0.1px', () => {
@@ -157,7 +158,39 @@ describe('quantizeStrokesForStorage layer metadata', () => {
   });
 });
 
-describe('saveDrawing layer persistence', () => {
+describe('saveDrawing', () => {
+  it('stores the trace snapshot only with its own template', async () => {
+    vi.resetModules();
+    const add = vi.fn().mockResolvedValue(1);
+    vi.doMock('./db', async (orig) => ({
+      ...(await orig<typeof import('./db')>()),
+      db: { drawings: { add } },
+    }));
+    const { saveDrawing } = await import('./drawingStore');
+    const ref = {
+      source: 'trace-template' as const,
+      templateId: 'bundle:concentric',
+      title: 'Rings',
+      author: '',
+    };
+    const trace: DrawingRecord['trace'] = {
+      templateId: ref.templateId,
+      totalStrokes: 5,
+      attemptHistory: [[7, 1, 0.25]],
+      scores: [{ templateStrokeIdx: 1, attempts: 1, bestErrorPct: 0.25 }],
+      totalCovered: 1,
+      overallBestPct: 0.25,
+    };
+    const strokes = [{ points: [{ x: 0, y: 0 }], timestamp: 7 }];
+    await saveDrawing(strokes, '', ref, 0, undefined, trace);
+    expect(add.mock.calls[0][0].trace).toEqual(trace);
+    await saveDrawing(strokes, '', null, 0, undefined, trace);
+    await saveDrawing(strokes, '', { ...ref, templateId: 'other' }, 0, undefined, trace);
+    expect(add.mock.calls[1][0]).not.toHaveProperty('trace');
+    expect(add.mock.calls[2][0]).not.toHaveProperty('trace');
+    vi.doUnmock('./db');
+  });
+
   it('omits layers for the default state and writes them otherwise', async () => {
     vi.resetModules();
     const add = vi.fn().mockResolvedValue(1);

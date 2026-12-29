@@ -536,6 +536,17 @@ function DrawingCard({
     ? refLabelOf(drawing.reference, drawing.referenceInfo || '')
     : '';
   const drawingId = drawing.id;
+  const trace =
+    drawing.reference?.source === 'trace-template' &&
+    drawing.trace &&
+    drawing.trace.templateId === drawing.reference.templateId &&
+    Number.isSafeInteger(drawing.trace.totalStrokes) &&
+    drawing.trace.totalStrokes > 0 &&
+    Number.isSafeInteger(drawing.trace.totalCovered) &&
+    drawing.trace.totalCovered >= 0 &&
+    drawing.trace.totalCovered <= drawing.trace.totalStrokes
+      ? drawing.trace
+      : undefined;
   return (
     <Box
       sx={{
@@ -596,6 +607,14 @@ function DrawingCard({
         <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
           {cardDateFormatter.format(new Date(drawing.createdAt))} /{formatTime(drawing.elapsedMs)}
         </Typography>
+        {trace && (
+          <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>
+            {t('traceScoreLabel')} {trace.totalCovered}/{trace.totalStrokes}
+            {trace.overallBestPct != null &&
+              Number.isFinite(trace.overallBestPct) &&
+              ` · ${t('traceScoreBest')} ${trace.overallBestPct.toFixed(1)}%`}
+          </Typography>
+        )}
         {refLabel && (
           <Typography
             variant="caption"

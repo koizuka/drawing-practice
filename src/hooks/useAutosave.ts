@@ -24,6 +24,7 @@ interface AutosaveState {
   flipped: boolean;
   underlayEnabled: boolean;
   gallerySaveDirty: boolean;
+  trace?: DraftData['trace'];
   /** Layers + frames. Parts at their default are not written (pre-layer draft shape). */
   docState?: DocSnapshot;
 }
@@ -78,6 +79,7 @@ export function useAutosave(
       flipped: state.flipped,
       underlayEnabled: state.underlayEnabled,
       gallerySaveDirty: state.gallerySaveDirty,
+      ...(state.trace && { trace: state.trace }),
       ...docFields,
     };
 

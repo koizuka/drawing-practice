@@ -5,6 +5,7 @@ import { TraceScoringProvider } from './TraceScoringContext';
 import { useTraceScoring } from './useTraceScoring';
 import { StrokeManager } from '../drawing/StrokeManager';
 import { circle, polyline } from '../templates/builders';
+import { concentricTemplate as template } from '../templates/concentric';
 import type { Stroke } from '../drawing/types';
 import type { TraceStroke } from './types';
 
@@ -59,6 +60,77 @@ function ringTrace(r: number, n: number, startAngle = 0, dir: 1 | -1 = 1): Strok
 }
 
 describe('TraceScoringContext', () => {
+  it('restores the last attempt for replacement without losing a better, earlier score', () => {
+    const before = harness();
+    before.setTemplate(template.strokes);
+    before.finalize(ringTrace(80, 96));
+    const best = before.state.overallBestPct;
+    const last = before.finalize(ringTrace(86, 96));
+    const saved = before.state.getSnapshot(template, before.sm.getStrokes())!;
+    expect(saved.attemptHistory).toHaveLength(1);
+    expect(saved.attemptHistory[0][2]).toBeGreaterThan(best!);
+    expect(saved.feedbackTimestamp).toBe(last.timestamp);
+    const after = harness();
+    after.sm.loadState([...before.sm.getStrokes()], []);
+    act(() => after.state.restoreSnapshot(template, structuredClone(saved), after.sm));
+    expect(after.state.scores).toEqual(before.state.scores);
+    expect(after.state.latestFeedback?.templateStrokeIdx).toBe(0);
+    expect(after.state.latestFeedback?.errorPct).toBeCloseTo(saved.attemptHistory[0][2]);
+    expect(after.state.latestFeedback?.segments.map((s) => s.magnitude)).toEqual(
+      before.state.latestFeedback!.segments.map((s) => s.magnitude),
+    );
+    expect(after.state.attemptedStrokeTimestamps).toEqual(new Set([last.timestamp]));
+    const next = after.finalize(ringTrace(84, 96));
+    expect(after.sm.getStrokes()).toEqual([next]);
+    expect(after.state.scores).toEqual([{ templateStrokeIdx: 0, attempts: 3, bestErrorPct: best }]);
+  });
+
+  it('keeps an undone target hidden until redo, without reviving cleared feedback', () => {
+    const before = harness();
+    before.setTemplate(template.strokes);
+    const ring = before.finalize(ringTrace(80, 96));
+    before.sm.undo();
+    act(() => before.state.syncAttempts(before.sm));
+    const redo = before.sm.getRedoStack();
+    const saved = before.state.getSnapshot(template, [], redo)!;
+    expect(saved.totalCovered).toBe(0);
+    expect(saved.overallBestPct).toBeNull();
+    expect(saved.feedbackTimestamp).toBeUndefined();
+    const after = harness();
+    after.sm.loadState([], [...redo]);
+    act(() => after.state.restoreSnapshot(template, saved, after.sm));
+    expect(after.state.scores).toEqual([]);
+    after.sm.redo();
+    act(() => after.state.syncAttempts(after.sm));
+    expect(after.state.scores).toEqual(saved.scores);
+    expect(after.state.attemptedStrokeTimestamps).toEqual(new Set([ring.timestamp]));
+    expect(after.state.latestFeedback).toBeNull();
+  });
+
+  it('ignores stale templates and bad rows and never scores free strokes on restore', () => {
+    const h = harness();
+    h.setTemplate(template.strokes);
+    const traced = h.finalize(ringTrace(80, 96));
+    const saved = h.state.getSnapshot(template, h.sm.getStrokes())!;
+    const free = { ...traced, timestamp: traced.timestamp + 1 };
+    h.sm.loadState([traced, free], []);
+    for (const stale of [
+      { ...saved, templateId: 'other' },
+      { ...saved, totalStrokes: 6 },
+    ]) {
+      act(() => h.state.restoreSnapshot(template, stale, h.sm));
+      expect(h.state.totalCovered).toBe(0);
+      expect(h.state.getSnapshot(template, h.sm.getStrokes())).toBeUndefined();
+    }
+    saved.attemptHistory.push([free.timestamp, 0, NaN], [free.timestamp, 5, 1]);
+    saved.scores.push({ templateStrokeIdx: 5, attempts: 1, bestErrorPct: 1 });
+    act(() => h.state.restoreSnapshot(template, saved, h.sm));
+    expect(h.state.attemptedStrokeTimestamps).toEqual(new Set([traced.timestamp]));
+    act(() => h.state.resetScores(h.sm));
+    expect(h.sm.getStrokes().map((s) => s.timestamp)).toEqual([free.timestamp]);
+    expect(h.state.getSnapshot(template, h.sm.getStrokes())).toBeUndefined();
+  });
+
   it('accumulates strokes when each one matches a different template stroke', () => {
     const h = harness();
     const inner = circle(0, 0, 80, 96);

@@ -180,19 +180,31 @@ function SplitLayoutInner() {
   // scores. Strokes the user already drew are left alone (the user might want
   // to keep them as part of a free drawing).
   const traceScoring = useTraceScoring();
-  const traceTemplateId =
-    referenceInfo?.source === 'trace-template' ? referenceInfo.templateId : null;
+  const { setTemplate, templateStrokes, getSnapshot, restoreSnapshot } = traceScoring;
+  const traceTemplate =
+    referenceInfo?.source === 'trace-template'
+      ? getBundledTemplate(referenceInfo.templateId)
+      : undefined;
   useEffect(() => {
-    if (!traceTemplateId) {
-      traceScoring.setTemplate(null);
-      return;
-    }
-    const tmpl = getBundledTemplate(traceTemplateId);
-    traceScoring.setTemplate(tmpl?.strokes ?? null);
-    // traceScoring.setTemplate is stable per-provider; listing it would just
-    // bloat the dep array.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [traceTemplateId]);
+    // Draft and gallery restores install the template and its scores together.
+    // Only a reference change still needs a fresh scoring session here.
+    const next = traceTemplate?.strokes ?? null;
+    if (templateStrokes !== next) setTemplate(next);
+  }, [traceTemplate, templateStrokes, setTemplate]);
+
+  const getTraceSnapshot = useCallback(
+    (strokes: readonly Stroke[], redo?: readonly Stroke[]) =>
+      traceTemplate ? getSnapshot(traceTemplate, strokes, redo) : undefined,
+    [traceTemplate, getSnapshot],
+  );
+  const restoreTrace = useCallback(
+    (ref: ReferenceInfo | null | undefined, trace: DrawingRecord['trace']) => {
+      if (!trace || ref?.source !== 'trace-template') return;
+      const template = getBundledTemplate(ref.templateId);
+      if (template) restoreSnapshot(template, trace, strokeManager);
+    },
+    [restoreSnapshot, strokeManager],
+  );
 
   const handleTraceStrokeFinalized = useCallback(
     (stroke: Stroke) => {
@@ -952,6 +964,7 @@ function SplitLayoutInner() {
             ? shiftStrokes(drawing.strokes, -knownSize.width / 2, -knownSize.height / 2)
             : drawing.strokes;
         strokeManager.loadState(strokes, [], pickStoredDocFields(drawing));
+        if (referenceApplied) restoreTrace(ref, drawing.trace);
         // The loaded strokes are bit-identical to the gallery record — mark
         // clean so the Save button can't immediately write a duplicate.
         strokeManager.markSavedToGallery();
@@ -996,6 +1009,7 @@ function SplitLayoutInner() {
     },
     [
       strokeManager,
+      restoreTrace,
       timer,
       viewTransform,
       incrementFlushVersion,
@@ -1043,10 +1057,13 @@ function SplitLayoutInner() {
   );
 
   // Autosave: read timer.elapsedMs via ref to avoid recreating this callback every frame
-  const getAutosaveState = useCallback(
-    () => ({
-      strokes: strokeManager.getStrokes(),
-      redoStack: strokeManager.getRedoStack(),
+  const getAutosaveState = useCallback(() => {
+    const strokes = strokeManager.getStrokes();
+    const redoStack = strokeManager.getRedoStack();
+    return {
+      strokes,
+      redoStack,
+      trace: getTraceSnapshot(strokes, redoStack),
       elapsedMs: timerElapsedRef.current,
       source,
       referenceInfo,
@@ -1065,23 +1082,23 @@ function SplitLayoutInner() {
       // stroke mutations) or `flushVersion` (bumped by `onGallerySaved`)
       // advances, so the latest value is captured without re-memoizing.
       gallerySaveDirty: strokeManager.isDirtySinceGallerySave(),
-    }),
-    [
-      strokeManager,
-      source,
-      referenceInfo,
-      localImageUrl,
-      fixedImageUrl,
-      grid,
-      lines,
-      masks,
-      masksHidden,
-      referenceCollapsed,
-      viewTransform,
-      isFlipped,
-      underlayEnabled,
-    ],
-  );
+    };
+  }, [
+    strokeManager,
+    getTraceSnapshot,
+    source,
+    referenceInfo,
+    localImageUrl,
+    fixedImageUrl,
+    grid,
+    lines,
+    masks,
+    masksHidden,
+    referenceCollapsed,
+    viewTransform,
+    isFlipped,
+    underlayEnabled,
+  ]);
 
   useAutosave(getAutosaveState, changeVersion, flushVersion, suppressAutosaveRef);
 
@@ -1258,6 +1275,7 @@ function SplitLayoutInner() {
               strokeManager.markSavedToGallery();
             }
           }
+          if (draft.source === 'trace-template') restoreTrace(draft.referenceInfo, draft.trace);
           if (draft.guideState) {
             restoreGuides(draft.guideState);
           }
@@ -1452,6 +1470,7 @@ function SplitLayoutInner() {
               inputFrozen={gestureSession.transitioning || drawingLoadInFlight}
               templateStrokes={traceScoring.templateStrokes}
               traceFeedback={traceScoring.latestFeedback}
+              getTraceSnapshot={getTraceSnapshot}
               onStrokeFinalized={handleTraceStrokeFinalized}
               traceTotalCovered={traceScoring.totalCovered}
               traceTotalStrokes={traceScoring.totalStrokes}
