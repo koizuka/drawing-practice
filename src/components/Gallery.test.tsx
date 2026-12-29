@@ -88,6 +88,42 @@ beforeEach(() => {
 });
 
 describe('Gallery', () => {
+  it('shows saved trace results in both groupings, only on matching trace drawings', async () => {
+    const ref: ReferenceInfo = {
+      source: 'trace-template',
+      templateId: 'bundle:concentric',
+      title: 'Rings',
+      author: '',
+    };
+    const trace: DrawingRecord['trace'] = {
+      templateId: ref.templateId,
+      totalStrokes: 5,
+      attemptHistory: [
+        [1, 0, 1],
+        [2, 1, 1.46],
+      ],
+      scores: [
+        { templateStrokeIdx: 0, attempts: 1, bestErrorPct: 1 },
+        { templateStrokeIdx: 1, attempts: 1, bestErrorPct: 1.46 },
+      ],
+      totalCovered: 2,
+      overallBestPct: 1.23,
+    };
+    const date = '2026-04-15T10:00:00Z';
+    getAllDrawingsMock.mockResolvedValue([
+      { ...makeDrawing(date, ref), trace },
+      makeDrawing(date, ref),
+      { ...makeDrawing(date, youtubeRef), trace },
+      { ...makeDrawing(date, ref), trace: { ...trace, templateId: 'bundle:other' } },
+      { ...makeDrawing(date, ref), trace: { ...trace, totalCovered: 8 } },
+    ]);
+    render(<Gallery onClose={() => {}} />);
+    expect(await screen.findByText(/Traced 2\/5.*Best 1\.2%/)).toBeInTheDocument();
+    expect(screen.queryByText(/Traced 8\/5/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'By reference (first used)' }));
+    expect(screen.getByText(/Traced 2\/5.*Best 1\.2%/)).toBeInTheDocument();
+  });
+
   it('renders default date mode and shows the mode toggle', async () => {
     getAllDrawingsMock.mockResolvedValue([
       makeDrawing('2026-04-15T10:00:00Z', sketchfabRef),

@@ -48,3 +48,17 @@ export interface TemplateScore {
   bestErrorPct: number;
   attempts: number;
 }
+
+/** Plain data for drafts and saved drawings. No sampled paths or feedback geometry. */
+export interface TraceSnapshot {
+  templateId: string;
+  totalStrokes: number;
+  /** Only strokes that can return after reload (on the canvas or in the draft's redo stack). */
+  attemptHistory: [timestamp: number, templateStrokeIdx: number, errorPct: number][];
+  /** Lifetime statistics, including targets whose last attempt was undone. */
+  scores: TemplateScore[];
+  /** The summary shown on the canvas at save time counts only visible attempts. */
+  totalCovered: number;
+  overallBestPct: number | null;
+  feedbackTimestamp?: number;
+}

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Stroke } from '../drawing/types';
 import type { StrokeManager } from '../drawing/StrokeManager';
 import { scoreAttempt, buildFeedback } from './scoring';
-import type { TemplateScore, TraceFeedback, TraceStroke } from './types';
+import type { TemplateScore, TraceFeedback, TraceSnapshot, TraceStroke } from './types';
 import { TraceScoringContext, type TraceScoringValue } from './traceScoringValue';
 
 /**
@@ -82,7 +82,9 @@ function computeAttemptedTimestamps(
 export function TraceScoringProvider({ children }: ProviderProps) {
   const [templateStrokes, setTemplateStrokes] = useState<readonly TraceStroke[] | null>(null);
   const [scores, setScores] = useState<TemplateScore[]>([]);
-  const [latestFeedback, setLatestFeedback] = useState<TraceFeedback | null>(null);
+  const [latestFeedback, setLatestFeedback] = useState<
+    (TraceFeedback & { timestamp: number }) | null
+  >(null);
   const [attemptedStrokeTimestamps, setAttemptedStrokeTimestamps] =
     useState<ReadonlySet<number>>(EMPTY_TIMESTAMP_SET);
 
@@ -183,7 +185,7 @@ export function TraceScoringProvider({ children }: ProviderProps) {
         attempts: (prev?.attempts ?? 0) + 1,
         bestErrorPct: prev ? Math.min(prev.bestErrorPct, match.errorPct) : match.errorPct,
       });
-      setLatestFeedback(buildFeedback(match));
+      setLatestFeedback({ ...buildFeedback(match), timestamp: stroke.timestamp });
       syncAttempts(strokeManager);
     },
     [templateStrokes, syncAttempts],
@@ -194,9 +196,102 @@ export function TraceScoringProvider({ children }: ProviderProps) {
   const overallBestPct =
     scores.length > 0 ? scores.reduce((sum, s) => sum + s.bestErrorPct, 0) / scores.length : null;
 
+  const getSnapshot = useCallback<TraceScoringValue['getSnapshot']>(
+    (template, strokes, redoStack = []) => {
+      if (template.strokes !== templateStrokes || !allTimeStatsRef.current.size) return undefined;
+      // Replaced attempts still count toward best and attempts, but their
+      // individual timestamps have no use once the undo history is gone.
+      const attemptHistory: TraceSnapshot['attemptHistory'] = [];
+      for (const stroke of [...strokes, ...redoStack]) {
+        const attempt = attemptHistoryRef.current.get(stroke.timestamp);
+        if (attempt)
+          attemptHistory.push([stroke.timestamp, attempt.templateStrokeIdx, attempt.errorPct]);
+      }
+      const snapshot: TraceSnapshot = {
+        templateId: template.id,
+        totalStrokes,
+        attemptHistory,
+        scores: Array.from(allTimeStatsRef.current, ([templateStrokeIdx, stats]) => ({
+          templateStrokeIdx,
+          ...stats,
+        })),
+        totalCovered,
+        overallBestPct,
+      };
+      if (latestFeedback && strokes.some((s) => s.timestamp === latestFeedback.timestamp)) {
+        snapshot.feedbackTimestamp = latestFeedback.timestamp;
+      }
+      return snapshot;
+    },
+    [templateStrokes, totalStrokes, totalCovered, overallBestPct, latestFeedback],
+  );
+
+  const restoreSnapshot = useCallback<TraceScoringValue['restoreSnapshot']>(
+    (template, snapshot, strokeManager) => {
+      setTemplate(template.strokes);
+      if (
+        snapshot.templateId !== template.id ||
+        snapshot.totalStrokes !== template.strokes.length ||
+        !Array.isArray(snapshot.scores) ||
+        !Array.isArray(snapshot.attemptHistory)
+      )
+        return;
+
+      for (const stat of snapshot.scores) {
+        if (!stat) continue;
+        const { templateStrokeIdx: idx, attempts, bestErrorPct } = stat;
+        if (
+          Number.isInteger(idx) &&
+          idx >= 0 &&
+          idx < template.strokes.length &&
+          Number.isSafeInteger(attempts) &&
+          attempts > 0 &&
+          Number.isFinite(bestErrorPct) &&
+          bestErrorPct >= 0
+        ) {
+          allTimeStatsRef.current.set(idx, { attempts, bestErrorPct });
+        }
+      }
+      const saved = new Set(
+        [...strokeManager.getStrokes(), ...strokeManager.getRedoStack()].map((s) => s.timestamp),
+      );
+      for (const row of snapshot.attemptHistory) {
+        if (!Array.isArray(row)) continue;
+        const [ts, idx, errorPct] = row;
+        if (
+          saved.has(ts) &&
+          allTimeStatsRef.current.has(idx) &&
+          Number.isFinite(errorPct) &&
+          errorPct >= 0
+        ) {
+          attemptHistoryRef.current.set(ts, { templateStrokeIdx: idx, errorPct });
+        }
+      }
+      syncAttempts(strokeManager);
+      // The overlay is transient. Rebuild only the last visible one, and
+      // never infer scores for free strokes in an older drawing.
+      const last = strokeManager
+        .getStrokes()
+        .find((s) => s.timestamp === snapshot.feedbackTimestamp);
+      if (last && attemptHistoryRef.current.has(last.timestamp)) {
+        const match = scoreAttempt(last, template.strokes);
+        if (
+          match &&
+          match.templateStrokeIdx ===
+            attemptHistoryRef.current.get(last.timestamp)?.templateStrokeIdx
+        ) {
+          setLatestFeedback({ ...buildFeedback(match), timestamp: last.timestamp });
+        }
+      }
+    },
+    [setTemplate, syncAttempts],
+  );
+
   const value = useMemo<TraceScoringValue>(
     () => ({
       setTemplate,
+      getSnapshot,
+      restoreSnapshot,
       scores,
       latestFeedback,
       attemptedStrokeTimestamps,
@@ -211,6 +306,8 @@ export function TraceScoringProvider({ children }: ProviderProps) {
     }),
     [
       setTemplate,
+      getSnapshot,
+      restoreSnapshot,
       scores,
       latestFeedback,
       attemptedStrokeTimestamps,

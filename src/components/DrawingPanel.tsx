@@ -147,6 +147,8 @@ interface DrawingPanelProps {
   templateStrokes?: readonly TraceStroke[] | null;
   /** Latest scored attempt's deviation visualization. */
   traceFeedback?: TraceFeedback | null;
+  /** Snapshot taken on save, alongside the strokes it describes. */
+  getTraceSnapshot?: (strokes: readonly Stroke[]) => DrawingRecord['trace'];
   /** Called when a stroke is committed (forwarded to DrawingCanvas). */
   onStrokeFinalized?: (stroke: Stroke) => void;
   /** Number of distinct template strokes the user has attempted. */
@@ -200,6 +202,7 @@ export function DrawingPanel({
   inputFrozen = false,
   templateStrokes = null,
   traceFeedback = null,
+  getTraceSnapshot,
   onStrokeFinalized,
   traceTotalCovered = 0,
   traceTotalStrokes = 0,
@@ -602,7 +605,14 @@ export function DrawingPanel({
       // thumbnail shows what's on screen: visible layers of the current frame.
       const doc = strokeManager.getDocState();
       const thumbnail = generateThumbnail(strokes, doc.layers, strokeManager.getFrameView());
-      await saveDrawing(strokes, thumbnail, referenceInfo ?? null, timer.elapsedMs, doc);
+      await saveDrawing(
+        strokes,
+        thumbnail,
+        referenceInfo ?? null,
+        timer.elapsedMs,
+        doc,
+        getTraceSnapshot?.(strokes),
+      );
       strokeManager.markSavedToGallery();
       onGallerySaved?.();
       timer.pause();
@@ -614,7 +624,7 @@ export function DrawingPanel({
       savingRef.current = false;
       setSaving(false);
     }
-  }, [strokeManager, referenceInfo, timer, onGallerySaved, stopPlayback]);
+  }, [strokeManager, referenceInfo, timer, onGallerySaved, stopPlayback, getTraceSnapshot]);
 
   const executeLoadDrawing = useCallback(
     (drawing: DrawingRecord) => {
@@ -628,9 +638,8 @@ export function DrawingPanel({
       // The transient save-success indicator belongs to the replaced canvas —
       // showing "Saved" over a freshly loaded drawing would be misleading.
       setSaved(false);
-      // Trace scoring is NOT part of the record: leftover scores/attemptMap
-      // would reference wiped strokes and block re-trace replacement. Reset
-      // before the load so an active template starts a fresh attempt.
+      // Clear the old attempts before SplitLayout loads the new strokes and
+      // their optional snapshot. Legacy drawings have no scores to restore.
       onTraceResetScores?.();
       onLoadDrawing?.(drawing);
     },
