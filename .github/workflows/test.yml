@@ -252,7 +252,14 @@ jobs:
 
   pr-preview:
     name: PR Preview
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
+    # Skipped for fork PRs: their GITHUB_TOKEN is read-only, so the deploy can
+    # only fail. Don't work around that with workflow_run etc. — previews share
+    # an origin with production, so untrusted code could read its localStorage
+    # (API keys) and IndexedDB (drawings).
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.changes.outputs.code == 'true'
     needs: [changes, build]
     runs-on: ubuntu-latest
     # Elevated above the workflow default: pr-preview-action pushes to the
