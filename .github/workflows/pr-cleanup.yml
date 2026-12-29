@@ -10,13 +10,18 @@ permissions:
   # preview directory; without this, lookups 403 and stale previews pile up.
   pull-requests: read
 
-concurrency:
-  group: pr-preview-cleanup
-  cancel-in-progress: true
-
 jobs:
   cleanup:
+    # Fork PRs never get a preview (see test.yml), and their read-only token
+    # could not push to gh-pages anyway.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    # Job level, not workflow level: a skipped fork-PR run must not cancel the
+    # cleanup of another PR. Cancelling between real cleanups is fine, because
+    # each run removes the previews of every closed PR.
+    concurrency:
+      group: pr-preview-cleanup
+      cancel-in-progress: true
 
     steps:
       - name: Cleanup PR Preview
