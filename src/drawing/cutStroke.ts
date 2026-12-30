@@ -14,22 +14,37 @@ export interface StrokeCut {
 /** Shortest piece of a segment (as a fraction of it) worth classifying. */
 const MIN_PIECE = 1e-9;
 
-function lerp(a: Point, b: Point, t: number): Point {
+export function lerp(a: Point, b: Point, t: number): Point {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
 /**
- * Parameters (0–1, ascending) where segment a→b crosses the polygon outline.
- * Both side tests are half-open (`> 0`), so a crossing exactly at a shared
- * vertex is counted by one of its two edges, not by both or neither.
+ * Parameter (0–1) along a→b where it crosses segment p→q, or null. Both side
+ * tests are half-open (`> 0`), so a crossing exactly at a vertex shared by two
+ * segments of a path is counted by one of them, not by both or neither.
  */
+export function segmentCrossing(a: Point, b: Point, p: Point, q: Point): number | null {
+  // Which side of a→b's line each of p, q is on...
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const sp = dx * (p.y - a.y) - dy * (p.x - a.x);
+  const sq = dx * (q.y - a.y) - dy * (q.x - a.x);
+  if (sp > 0 === sq > 0) return null;
+  // ...and which side of p→q's line each of a, b is on.
+  const ex = q.x - p.x;
+  const ey = q.y - p.y;
+  const sa = ex * (a.y - p.y) - ey * (a.x - p.x);
+  const sb = ex * (b.y - p.y) - ey * (b.x - p.x);
+  if (sa > 0 === sb > 0) return null;
+  return sa / (sa - sb);
+}
+
+/** Parameters (0–1, ascending) where segment a→b crosses the polygon outline. */
 function crossings(a: Point, b: Point, polygon: readonly Point[]): number[] {
   const minX = Math.min(a.x, b.x);
   const maxX = Math.max(a.x, b.x);
   const minY = Math.min(a.y, b.y);
   const maxY = Math.max(a.y, b.y);
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
   const out: number[] = [];
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const p = polygon[j];
@@ -42,23 +57,14 @@ function crossings(a: Point, b: Point, polygon: readonly Point[]): number[] {
     ) {
       continue;
     }
-    // Which side of the segment's line each edge endpoint is on...
-    const sp = dx * (p.y - a.y) - dy * (p.x - a.x);
-    const sq = dx * (q.y - a.y) - dy * (q.x - a.x);
-    if (sp > 0 === sq > 0) continue;
-    // ...and which side of the edge's line each segment endpoint is on.
-    const ex = q.x - p.x;
-    const ey = q.y - p.y;
-    const sa = ex * (a.y - p.y) - ey * (a.x - p.x);
-    const sb = ex * (b.y - p.y) - ey * (b.x - p.x);
-    if (sa > 0 === sb > 0) continue;
-    out.push(sa / (sa - sb));
+    const t = segmentCrossing(a, b, p, q);
+    if (t !== null) out.push(t);
   }
   return out.sort((m, n) => m - n);
 }
 
 /** Snap a run to the storage grid; null when nothing drawable is left of it. */
-function finalizeRun(points: Point[], minLength: number): Point[] | null {
+export function finalizeRun(points: Point[], minLength: number): Point[] | null {
   const q = quantizeStroke({ points, timestamp: 0 }).points;
   if (q.length < 2) return null;
   let length = 0;

@@ -66,15 +66,16 @@ import { loadPref, savePref } from '../utils/prefs';
 import { useAnimationPlayback } from '../hooks/useAnimationPlayback';
 import { useRotoscopeSync } from '../hooks/useRotoscopeSync';
 import type { Stroke, ReferenceSnapshot } from '../drawing/types';
+import type { StrokeTrim } from '../drawing/trimStroke';
 
 // Pinch-rotation switch: a per-user preference (not session state), so it
 // lives in localStorage rather than the autosave draft. Default OFF — an
 // unintended twist while zooming is the failure mode this guards against.
 const PINCH_ROTATE_STORAGE_KEY = 'drawing.pinchRotateEnabled';
 
-// Erase-mode lasso variant ('1' = cut strokes at the lasso, else whole strokes
-// only). A tool preference, so localStorage like the switch above.
-const LASSO_CUT_STORAGE_KEY = 'drawing.lassoCutEnabled';
+// Erase-mode variant ('1' = cut strokes at the lasso / at crossings, else whole
+// strokes only). A tool preference, so localStorage like the switch above.
+const ERASE_CUT_STORAGE_KEY = 'drawing.lassoCutEnabled';
 
 const LAYER_PANEL_OPEN_STORAGE_KEY = 'drawing.layerPanelOpen';
 const LAYER_PANEL_CORNER_STORAGE_KEY = 'drawing.layerPanelCorner';
@@ -218,7 +219,31 @@ export function DrawingPanel({
   onTraceStrokeStart,
 }: DrawingPanelProps) {
   const [mode, setMode] = useState<DrawingMode>('pen');
-  const [highlightedStrokeIndex, setHighlightedStrokeIndex] = useState<number | null>(null);
+  // Cutting is off while tracing a template: scoring identifies attempts by
+  // stroke, so leftover pieces would not be replaced by the next re-trace.
+  const eraseCutAvailable = !templateStrokes;
+  // Eraser tap candidate: a stroke, or (trim) only a section of it. The stroke
+  // itself is kept to check the index still means the same one: a reference
+  // change swaps the stroke set without going through this panel's handlers.
+  const [pendingHighlight, setHighlight] = useState<{
+    index: number;
+    stroke: Stroke;
+    trim: StrokeTrim | null;
+  } | null>(null);
+  const highlight =
+    pendingHighlight &&
+    strokeManager.getStrokes()[pendingHighlight.index] === pendingHighlight.stroke &&
+    (eraseCutAvailable || !pendingHighlight.trim)
+      ? pendingHighlight
+      : null;
+  const highlightedStrokeIndex = highlight?.index ?? null;
+  const handleHighlightStroke = useCallback(
+    (index: number | null, trim: StrokeTrim | null = null) => {
+      const stroke = index === null ? undefined : strokeManager.getStrokes()[index];
+      setHighlight(index === null || !stroke ? null : { index, stroke, trim });
+    },
+    [strokeManager],
+  );
   // canUndo/canRedo/strokeCount are computed inline from the strokeManager
   // instance each render rather than mirrored into state. State-mirroring
   // required follow-up useEffects after restore/reference-change that produced
@@ -236,8 +261,8 @@ export function DrawingPanel({
   const [pinchRotateEnabled, setPinchRotateEnabled] = useState(
     () => loadPref(PINCH_ROTATE_STORAGE_KEY, '0') === '1',
   );
-  const [lassoCutEnabled, setLassoCutEnabled] = useState(
-    () => loadPref(LASSO_CUT_STORAGE_KEY, '0') === '1',
+  const [eraseCutEnabled, setEraseCutEnabled] = useState(
+    () => loadPref(ERASE_CUT_STORAGE_KEY, '0') === '1',
   );
   const [rotationCommand, setRotationCommand] = useState<RotationCommand | null>(null);
   const rotationSeqRef = useRef(0);
@@ -370,7 +395,7 @@ export function DrawingPanel({
 
   // ── Animation ─────────────────────────────────────────────────────────────
   const bumpRedraw = useCallback(() => setRedrawVersion((v) => v + 1), []);
-  const clearHighlight = useCallback(() => setHighlightedStrokeIndex(null), []);
+  const clearHighlight = useCallback(() => setHighlight(null), []);
   const {
     timelineOpen,
     toggleTimeline: handleToggleTimeline,
@@ -394,7 +419,7 @@ export function DrawingPanel({
   const handleUndo = useCallback(() => {
     stopPlayback();
     strokeManager.undo(captureReferenceSnapshot);
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
     triggerRedraw({ flush: true });
     // Stroke set changed: let trace scoring drop entries whose strokes were
     // popped and re-add entries whose strokes were spliced back. Without
@@ -415,7 +440,7 @@ export function DrawingPanel({
   const handleRedo = useCallback(() => {
     stopPlayback();
     strokeManager.redo(captureReferenceSnapshot);
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
     triggerRedraw({ flush: true });
     onTraceSyncAttempts?.();
     if (!timer.isRunning && strokeManager.getStrokes().length > 0) {
@@ -451,7 +476,7 @@ export function DrawingPanel({
     // all strokes were scored & discarded above) — in that case the trash
     // is effectively destructive for this click.
     strokeManager.tentativeClear();
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
     setMode('pen');
     // Pause (don't reset) — Undo of the tentative-clear entry should also
     // restore the elapsed time. A reset happens later iff the user commits
@@ -470,7 +495,7 @@ export function DrawingPanel({
   // may point at a now-hidden or shifted stroke, so drop it.
   const handleLayersChanged = useCallback(
     (opts?: { flush?: boolean }) => {
-      setHighlightedStrokeIndex(null);
+      setHighlight(null);
       triggerRedraw(opts);
       onTraceSyncAttempts?.();
     },
@@ -508,16 +533,18 @@ export function DrawingPanel({
   );
 
   const handleDeleteHighlighted = useCallback(() => {
-    if (highlightedStrokeIndex !== null) {
-      strokeManager.deleteStroke(highlightedStrokeIndex);
-      setHighlightedStrokeIndex(null);
+    if (highlight) {
+      const { index, trim } = highlight;
+      if (trim) strokeManager.cutStrokes([], new Map([[index, trim.kept]]));
+      else strokeManager.deleteStroke(index);
+      setHighlight(null);
       triggerRedraw({ flush: true });
       onTraceSyncAttempts?.();
     }
-  }, [strokeManager, highlightedStrokeIndex, triggerRedraw, onTraceSyncAttempts]);
+  }, [strokeManager, highlight, triggerRedraw, onTraceSyncAttempts]);
 
   const handleCancelHighlight = useCallback(() => {
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
   }, []);
 
   const handleStrokeCountChange = useCallback(
@@ -641,7 +668,7 @@ export function DrawingPanel({
       cancelPlayback();
       setPendingLoadDrawing(null);
       setShowGallery(false);
-      setHighlightedStrokeIndex(null);
+      setHighlight(null);
       setMode('pen');
       // The transient save-success indicator belongs to the replaced canvas —
       // showing "Saved" over a freshly loaded drawing would be misleading.
@@ -672,7 +699,7 @@ export function DrawingPanel({
 
   const handlePenTool = useCallback(() => {
     setMode('pen');
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
   }, []);
 
   // Unified erase/select tool. A tap selects the nearest stroke; a
@@ -680,28 +707,25 @@ export function DrawingPanel({
   // by pointer travel, so there's a single mode and a single button.
   const handleEraseTool = useCallback(() => {
     setMode('erase');
-    setHighlightedStrokeIndex(null);
+    setHighlight(null);
   }, []);
 
-  // Cutting is off while tracing a template: scoring identifies attempts by
-  // stroke, so leftover pieces would not be replaced by the next re-trace.
-  const lassoCutAvailable = !templateStrokes;
-  const lassoCut = lassoCutEnabled && lassoCutAvailable;
+  const eraseCut = eraseCutEnabled && eraseCutAvailable;
 
-  // Pressing the erase button while already erasing switches the lasso variant.
+  // Pressing the erase button while already erasing switches the cut variant.
   // Button only: the E / L keys just select the tool, so a habitual repeat
-  // press can't silently change what the lasso does.
+  // press can't silently change what erasing does.
   const handleEraseButton = useCallback(() => {
-    if (mode === 'erase' && lassoCutAvailable) {
-      savePref(LASSO_CUT_STORAGE_KEY, lassoCutEnabled ? '0' : '1');
-      setLassoCutEnabled(!lassoCutEnabled);
+    if (mode === 'erase' && eraseCutAvailable) {
+      savePref(ERASE_CUT_STORAGE_KEY, eraseCutEnabled ? '0' : '1');
+      setEraseCutEnabled(!eraseCutEnabled);
     }
     handleEraseTool();
-  }, [mode, lassoCutAvailable, lassoCutEnabled, handleEraseTool]);
-  const eraseLabel = t(lassoCut ? 'eraseCut' : 'erase');
+  }, [mode, eraseCutAvailable, eraseCutEnabled, handleEraseTool]);
+  const eraseLabel = t(eraseCut ? 'eraseCut' : 'erase');
   const eraseSwitchHint =
-    mode === 'erase' && lassoCutAvailable
-      ? ` — ${t(lassoCut ? 'eraseSwitchToWhole' : 'eraseSwitchToCut')}`
+    mode === 'erase' && eraseCutAvailable
+      ? ` — ${t(eraseCut ? 'eraseSwitchToWhole' : 'eraseSwitchToCut')}`
       : '';
 
   const mod = getModifierPrefix();
@@ -938,7 +962,7 @@ export function DrawingPanel({
         {/* Unified erase/select: tap to select the nearest stroke, drag to
             enclose as a lasso. One button — the lasso is gesture-driven, so it
             isn't surfaced separately. Pressing it again while active switches
-            the lasso between whole-stroke and cutting (scissors icon). */}
+            between whole strokes and cutting (scissors icon). */}
         <ToolbarTooltip title={`${eraseLabel} (E)${eraseSwitchHint}`}>
           <IconButton
             size="small"
@@ -946,7 +970,7 @@ export function DrawingPanel({
             aria-label={eraseLabel}
             sx={eraseSx(mode === 'erase')}
           >
-            {lassoCut ? <Scissors size={20} /> : <Eraser size={20} />}
+            {eraseCut ? <Scissors size={20} /> : <Eraser size={20} />}
           </IconButton>
         </ToolbarTooltip>
 
@@ -1285,9 +1309,10 @@ export function DrawingPanel({
         >
           <DrawingCanvas
             mode={mode}
-            lassoCut={lassoCut}
+            eraseCut={eraseCut}
             highlightedStrokeIndex={highlightedStrokeIndex}
-            onHighlightStroke={setHighlightedStrokeIndex}
+            highlightedTrim={highlight?.trim}
+            onHighlightStroke={handleHighlightStroke}
             onDeleteHighlightedStroke={handleDeleteHighlighted}
             onStrokeCountChange={handleStrokeCountChange}
             strokeManager={strokeManager}

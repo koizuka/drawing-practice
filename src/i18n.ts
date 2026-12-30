@@ -3,8 +3,8 @@ const messages = {
     // DrawingPanel
     pen: 'Pen',
     erase: 'Erase / Select',
-    eraseCut: 'Erase / Select: cut at lasso',
-    eraseSwitchToCut: 'press again to cut strokes at the lasso',
+    eraseCut: 'Erase / Select: cut (lasso / up to crossings)',
+    eraseSwitchToCut: 'press again for cut mode',
     eraseSwitchToWhole: 'press again to erase whole strokes only',
     undo: 'Undo',
     redo: 'Redo',
@@ -311,8 +311,8 @@ const messages = {
     // DrawingPanel
     pen: 'ペン',
     erase: '消去 / 選択',
-    eraseCut: '消去 / 選択: 投げ縄で切断',
-    eraseSwitchToCut: 'もう一度押すと投げ縄で切断',
+    eraseCut: '消去 / 選択: 切断（囲んだ部分・交点まで）',
+    eraseSwitchToCut: 'もう一度押すと切断モード',
     eraseSwitchToWhole: 'もう一度押すとストロークを丸ごと消去',
     undo: '元に戻す',
     redo: 'やり直し',

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DrawingCanvas, UNDERLAY_ALPHA, type DrawingMode } from './DrawingCanvas';
 import { StrokeManager } from '../drawing/StrokeManager';
 import { ViewTransform } from '../drawing/ViewTransform';
+import type { StrokeTrim } from '../drawing/trimStroke';
 import type { GridSettings } from '../guides/types';
 
 const grid: GridSettings = { mode: 'none' };
@@ -27,8 +28,9 @@ function touch(identifier: number, clientX: number, clientY: number): Touch {
 
 interface RenderOpts {
   mode?: DrawingMode;
-  lassoCut?: boolean;
+  eraseCut?: boolean;
   highlightedStrokeIndex?: number | null;
+  highlightedTrim?: StrokeTrim | null;
   placingPerspectiveCenter?: boolean;
 }
 
@@ -40,8 +42,9 @@ function renderCanvas(strokeManager = new StrokeManager(), opts: RenderOpts = {}
   const view = render(
     <DrawingCanvas
       mode={opts.mode ?? 'pen'}
-      lassoCut={opts.lassoCut}
+      eraseCut={opts.eraseCut}
       highlightedStrokeIndex={opts.highlightedStrokeIndex ?? null}
+      highlightedTrim={opts.highlightedTrim}
       onHighlightStroke={onHighlightStroke}
       onDeleteHighlightedStroke={onDeleteHighlightedStroke}
       onStrokeCountChange={onStrokeCountChange}
@@ -260,12 +263,60 @@ describe('DrawingCanvas erase mode (unified tap-select / drag-lasso)', () => {
     expect(sm.getStrokes()).toHaveLength(0);
   });
 
-  it('lassoCut: a lasso over one end erases only that end, as one undo step', () => {
+  it('eraseCut: a tap selects a section; only a re-tap on that section confirms', () => {
+    const sm = new StrokeManager();
+    for (const [x0, y0, x1, y1] of [
+      [-100, 0, 100, 0],
+      [50, -40, 50, 40],
+    ]) {
+      sm.startStroke({ x: x0, y: y0 });
+      sm.appendStroke({ x: x1, y: y1 });
+      sm.endStroke();
+    }
+    const tap = (canvas: Element, x: number) => {
+      fireEvent.touchStart(canvas, {
+        touches: [touch(1, x, 150)],
+        changedTouches: [touch(1, x, 150)],
+      });
+      fireEvent.touchEnd(canvas, { touches: [], changedTouches: [touch(1, x, 150)] });
+    };
+    const first = renderCanvas(sm, { mode: 'erase', eraseCut: true });
+    tap(first.canvas, 290); // world x = 90, the overhang
+    expect(first.onHighlightStroke).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ from: 150, to: 200 }),
+    );
+    const highlightedTrim = first.onHighlightStroke.mock.calls[0][1] as StrokeTrim;
+    first.unmount();
+
+    const second = renderCanvas(sm, {
+      mode: 'erase',
+      eraseCut: true,
+      highlightedStrokeIndex: 0,
+      highlightedTrim,
+    });
+    tap(second.canvas, 280); // same section
+    expect(second.onDeleteHighlightedStroke).toHaveBeenCalledOnce();
+    expect(second.onHighlightStroke).not.toHaveBeenCalled();
+    second.unmount();
+
+    const third = renderCanvas(sm, {
+      mode: 'erase',
+      eraseCut: true,
+      highlightedStrokeIndex: 0,
+      highlightedTrim,
+    });
+    tap(third.canvas, 150); // same stroke, other section
+    expect(third.onDeleteHighlightedStroke).not.toHaveBeenCalled();
+    expect(third.onHighlightStroke).toHaveBeenCalledWith(0, expect.objectContaining({ from: 0 }));
+  });
+
+  it('eraseCut: a lasso over one end erases only that end, as one undo step', () => {
     const sm = new StrokeManager();
     sm.startStroke({ x: 0, y: 0 });
     sm.appendStroke({ x: 150, y: 0 });
     sm.endStroke();
-    const { canvas, onStrokeCountChange } = renderCanvas(sm, { mode: 'erase', lassoCut: true });
+    const { canvas, onStrokeCountChange } = renderCanvas(sm, { mode: 'erase', eraseCut: true });
 
     // Client x 100–300 ≡ world x -100–100.
     fireEvent.touchStart(canvas, {
