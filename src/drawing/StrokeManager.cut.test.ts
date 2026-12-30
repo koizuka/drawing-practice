@@ -56,9 +56,29 @@ describe('StrokeManager.cutStrokes', () => {
     const a = draw(sm, 0, 100);
     expect(a.layerId).toBeDefined();
     expect(a.frameId).toBeDefined();
-    sm.cutStrokes([], new Map([[0, [H(0, 50)]]]));
-    expect(sm.getStrokes()[0]).toMatchObject({ layerId: a.layerId, frameId: a.frameId });
+    sm.cutStrokes([], new Map([[0, [H(0, 40), H(60, 100)]]]));
+    expect(sm.getStrokes()).toHaveLength(2);
+    for (const s of sm.getStrokes()) {
+      expect(s).toMatchObject({ layerId: a.layerId, frameId: a.frameId });
+    }
   });
+
+  it.each(['cut', 'lasso', 'delete'] as const)(
+    'turning layer sharing off also moves strokes held only by history (%s)',
+    (how) => {
+      const layer = sm.addLayer({ shared: true })!;
+      sm.addFrame();
+      draw(sm, 0, 100);
+      if (how === 'cut') sm.cutStrokes([], new Map([[0, [H(0, 40)]]]));
+      else if (how === 'lasso') sm.lassoDelete([0]);
+      else sm.deleteStroke(0);
+      sm.updateLayer(layer.id, { shared: false });
+      sm.undo();
+      expect(sm.isStrokeEditable(sm.getStrokes()[0])).toBe(true);
+      sm.redo();
+      expect(sm.getStrokes().every((s) => sm.isStrokeEditable(s))).toBe(true);
+    },
+  );
 
   it('ignores out-of-range indices and reports no change', () => {
     draw(sm, 0, 100);

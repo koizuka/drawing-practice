@@ -101,7 +101,8 @@ export class LassoState {
       if (!isEditable(strokes[i])) continue;
       const pts = strokes[i].points;
       if (pts.length === 0) continue;
-      if (cuts) {
+      // A lone point has nothing to cut: it takes the whole-stroke test below.
+      if (cuts && pts.length > 1) {
         const cut = cutStrokePoints(pts, polygon, bb);
         if (cut && cut.outside.length > 0) cuts.set(i, cut);
         else if (cut) selected.add(i);

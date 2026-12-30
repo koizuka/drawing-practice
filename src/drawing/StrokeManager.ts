@@ -242,6 +242,31 @@ function expandCutLineage(
   return out;
 }
 
+/** Every stroke object held by history entries (may repeat, may be live too). */
+function strokesInHistory(stack: readonly (UndoEntry | RedoEntry)[]): Stroke[] {
+  return stack.flatMap((e): Stroke[] => {
+    switch (e.type) {
+      case 'add':
+        return 'stroke' in e ? [e.stroke] : [];
+      case 'delete':
+        return [e.stroke];
+      case 'stroke-cut':
+        return e.items.flatMap((it) => [it.stroke, ...it.fragments]);
+      case 'lasso-delete':
+      case 'layer-delete':
+      case 'frame-delete':
+        return e.items.map((it) => it.stroke);
+      case 'clear':
+      case 'frame-add':
+        return e.strokes;
+      case 'reference':
+        return [];
+      default:
+        return e satisfies never;
+    }
+  });
+}
+
 export class StrokeManager {
   private strokes: Stroke[] = [];
   private undoStack: UndoEntry[] = [];
@@ -1027,8 +1052,13 @@ export class StrokeManager {
       // Turning sharing off: the strokes drawn while shared move onto the
       // current frame (otherwise they'd fall back to the first frame and
       // vanish from the frame the user is looking at). Mutated IN PLACE so
-      // undo entries holding these same objects stay consistent.
-      for (const s of this.strokes) {
+      // undo entries holding these same objects stay consistent. Strokes that
+      // only exist in the history (erased / cut / undone) move too, or undo /
+      // redo would bring them back on the wrong frame.
+      for (const s of [
+        ...this.strokes,
+        ...strokesInHistory([...this.undoStack, ...this.redoStack]),
+      ]) {
         if (layerIdOf(s) === id && s.frameId === SHARED_FRAME_ID) {
           if (this.currentFrameId === DEFAULT_FRAME_ID) delete s.frameId;
           else s.frameId = this.currentFrameId;

@@ -143,6 +143,16 @@ describe('LassoState', () => {
     expect(l.cuts).toBeNull();
   });
 
+  it('cut mode still erases an enclosed single-point stroke', () => {
+    const l = new LassoState();
+    l.start({ x: 0, y: 0 }, true);
+    l.append({ x: 10, y: 0 });
+    l.append({ x: 10, y: 10 });
+    l.append({ x: 0, y: 10 });
+    l.recomputeSelection([stroke([[5, 5]]), stroke([[50, 50]])], () => true);
+    expect(l.finish()).toEqual({ deleted: [0], kept: new Map() });
+  });
+
   it('start resets the dash phase; advanceDash wraps', () => {
     const l = new LassoState();
     for (let i = 0; i < 2049; i++) l.advanceDash();

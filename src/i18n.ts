@@ -313,7 +313,7 @@ const messages = {
     erase: '消去 / 選択',
     eraseCut: '消去 / 選択: 投げ縄で切断',
     eraseSwitchToCut: 'もう一度押すと投げ縄で切断',
-    eraseSwitchToWhole: 'もう一度押すとストローク丸ごと',
+    eraseSwitchToWhole: 'もう一度押すとストロークを丸ごと消去',
     undo: '元に戻す',
     redo: 'やり直し',
     clearAll: '全消去・タイマーリセット',

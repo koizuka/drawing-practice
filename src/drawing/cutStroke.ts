@@ -11,6 +11,9 @@ export interface StrokeCut {
   outside: Point[][];
 }
 
+/** Shortest piece of a segment (as a fraction of it) worth classifying. */
+const MIN_PIECE = 1e-9;
+
 function lerp(a: Point, b: Point, t: number): Point {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
@@ -82,36 +85,40 @@ export function cutStrokePoints(
 
   const inside: Point[][] = [];
   const outside: Point[][] = [];
-  let isIn = pointInPolygon(points[0], polygon);
   let run: Point[] = [points[0]];
+  // Side of the current run; unknown until its first piece is classified.
+  let runIn: boolean | null = null;
   const closeRun = () => {
-    const done = finalizeRun(run, isIn ? 0 : STROKE_WIDTH);
-    if (done) (isIn ? inside : outside).push(done);
+    const done = finalizeRun(run, runIn ? 0 : STROKE_WIDTH);
+    if (done) (runIn ? inside : outside).push(done);
   };
 
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
-    const mayCross = !(
+    const mayTouch = !(
       (a.x < bbox.minX && b.x < bbox.minX) ||
       (a.x > bbox.maxX && b.x > bbox.maxX) ||
       (a.y < bbox.minY && b.y < bbox.minY) ||
       (a.y > bbox.maxY && b.y > bbox.maxY)
     );
-    if (mayCross) {
-      const ts = crossings(a, b, polygon);
-      for (let k = 0; k < ts.length; k++) {
-        // Classify the piece after this crossing by its midpoint rather than
-        // flipping parity, so a rounding slip can't invert the whole rest.
-        const next = k + 1 < ts.length ? ts[k + 1] : 1;
-        const nowIn = pointInPolygon(lerp(a, b, (ts[k] + next) / 2), polygon);
-        if (nowIn === isIn) continue;
-        const cut = lerp(a, b, ts[k]);
+    const stops = mayTouch ? [...crossings(a, b, polygon), 1] : [1];
+    let from = 0;
+    for (const to of stops) {
+      // Classify every piece by its own midpoint. The stroke's points can lie
+      // exactly on the outline, where pointInPolygon is arbitrary, so neither
+      // they nor the previous piece's side may decide for this one. For the
+      // same reason zero-length pieces are skipped.
+      if (to - from < MIN_PIECE) continue;
+      const pieceIn = mayTouch && pointInPolygon(lerp(a, b, (from + to) / 2), polygon);
+      if (runIn !== null && pieceIn !== runIn) {
+        const cut = lerp(a, b, from);
         run.push(cut);
         closeRun();
         run = [cut];
-        isIn = nowIn;
       }
+      runIn = pieceIn;
+      from = to;
     }
     run.push(b);
   }
