@@ -1,5 +1,6 @@
 import type { Point, ReferenceSnapshot, Stroke } from './types';
 import { quantizePoint, quantizeStroke } from './quantize';
+import { nearestOnSegment, trimStrokeAt, type StrokeTrim } from './trimStroke';
 import {
   DEFAULT_LAYER_ID,
   MAX_LAYERS,
@@ -8,6 +9,7 @@ import {
   isStrokeInFrame,
   layerIdOf,
   maxLayerSeq,
+  orderStrokesForRender,
   sanitizeLayerState,
   withLayerId,
   type Layer,
@@ -868,10 +870,11 @@ export class StrokeManager {
     for (let i = 0; i < this.strokes.length; i++) {
       const stroke = this.strokes[i];
       if (!this.isStrokeEditable(stroke)) continue;
-      for (const p of stroke.points) {
-        const dx = p.x - point.x;
-        const dy = p.y - point.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
+      // Distance to the drawn line, not just to its sampled points: next to a
+      // crossing the sampling gaps would otherwise decide which stroke wins.
+      const pts = stroke.points;
+      for (let k = 0; k < pts.length; k++) {
+        const { dist } = nearestOnSegment(point, pts[Math.max(0, k - 1)], pts[k]);
         if (dist < bestDist) {
           bestDist = dist;
           bestIndex = i;
@@ -880,6 +883,19 @@ export class StrokeManager {
     }
 
     return bestIndex;
+  }
+
+  /**
+   * Section of a stroke around `point` up to its nearest crossings with any
+   * stroke visible on the current frame (other layers included) or itself.
+   * Null when nothing crosses it. Commit with `cutStrokes([], {index → kept})`.
+   */
+  findTrimSection(index: number, point: Point): StrokeTrim | null {
+    if (index < 0 || index >= this.strokes.length) return null;
+    const others = orderStrokesForRender(this.strokes, this.layers, this.getFrameView())
+      .filter((item) => item.index !== index)
+      .map((item) => item.stroke.points);
+    return trimStrokeAt(this.strokes[index].points, others, point);
   }
 
   /**

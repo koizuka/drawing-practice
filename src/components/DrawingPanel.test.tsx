@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { DrawingPanel } from './DrawingPanel';
 import { GuideProvider } from '../guides/GuideContext';
 import { useGuides } from '../guides/useGuides';
+import type { StrokeTrim } from '../drawing/trimStroke';
 import type { GuideContextValue } from '../guides/guideContextValue';
 import { useTimer, type TimerHandle } from '../hooks/useTimer';
 import { StrokeManager } from '../drawing/StrokeManager';
@@ -52,7 +53,10 @@ vi.mock('./Gallery', () => ({
 
 type StubCanvasProps = {
   mode: string;
-  lassoCut?: boolean;
+  eraseCut?: boolean;
+  highlightedStrokeIndex: number | null;
+  onHighlightStroke: (index: number | null, trim?: StrokeTrim | null) => void;
+  onDeleteHighlightedStroke?: () => void;
   strokeManager: StrokeManager;
   underlayImageUrl?: string | null;
   underlayEnabled?: boolean;
@@ -295,30 +299,53 @@ describe('DrawingPanel autosave flush on discrete edits', () => {
   });
 });
 
-describe('DrawingPanel erase button lasso variant', () => {
+describe('DrawingPanel erase button cut variant', () => {
   beforeEach(() => localStorage.removeItem('drawing.lassoCutEnabled'));
   afterEach(() => localStorage.removeItem('drawing.lassoCutEnabled'));
 
   it('first press selects the tool; pressing again toggles cutting and persists it', () => {
     const { container, unmount } = setup();
     fireEvent.click(findIconButton(container, 'lucide-eraser'));
-    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: false });
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', eraseCut: false });
     fireEvent.click(findIconButton(container, 'lucide-eraser'));
-    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: true });
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', eraseCut: true });
     unmount();
 
     const again = setup();
     fireEvent.click(findIconButton(again.container, 'lucide-scissors'));
-    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: true });
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', eraseCut: true });
     fireEvent.click(findIconButton(again.container, 'lucide-scissors'));
-    expect(canvasPropsRef.current!.lassoCut).toBe(false);
+    expect(canvasPropsRef.current!.eraseCut).toBe(false);
+  });
+
+  it('deleting a highlighted section keeps the rest of the stroke', () => {
+    const { harness } = setup();
+    const sm = harness.sm!;
+    act(() => {
+      sm.startStroke({ x: 0, y: 0 });
+      sm.appendStroke({ x: 100, y: 0 });
+      sm.endStroke();
+    });
+    const kept = [
+      [
+        { x: 0, y: 0 },
+        { x: 80, y: 0 },
+      ],
+    ];
+    act(() =>
+      canvasPropsRef.current!.onHighlightStroke(0, { from: 80, to: 100, section: [], kept }),
+    );
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBe(0);
+    act(() => canvasPropsRef.current!.onDeleteHighlightedStroke!());
+    expect(sm.getStrokes().map((s) => s.points)).toEqual(kept);
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBeNull();
   });
 
   it('the E key only selects the tool', () => {
     setup();
     fireEvent.keyDown(document, { key: 'e' });
     fireEvent.keyDown(document, { key: 'e' });
-    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: false });
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', eraseCut: false });
   });
 
   it('is off while tracing a template, without losing the preference', () => {
@@ -326,7 +353,7 @@ describe('DrawingPanel erase button lasso variant', () => {
     const { container } = setup({ templateStrokes: [] });
     fireEvent.click(findIconButton(container, 'lucide-eraser'));
     fireEvent.click(findIconButton(container, 'lucide-eraser'));
-    expect(canvasPropsRef.current!.lassoCut).toBe(false);
+    expect(canvasPropsRef.current!.eraseCut).toBe(false);
     expect(localStorage.getItem('drawing.lassoCutEnabled')).toBe('1');
   });
 });

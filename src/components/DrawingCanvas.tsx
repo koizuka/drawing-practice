@@ -21,6 +21,7 @@ import {
 } from '../drawing/rotation';
 import { drawGrid, drawGuideLines } from '../guides/drawGuides';
 import type { Point, Stroke } from '../drawing/types';
+import type { StrokeTrim } from '../drawing/trimStroke';
 import type { GridSettings, GuideLine, MaskRect } from '../guides/types';
 import type { TraceFeedback, TraceStroke } from '../trace/types';
 import { DrawingFreezeHint } from './DrawingFreezeHint';
@@ -36,12 +37,15 @@ export type { RotationCommand };
 interface DrawingCanvasProps {
   mode: DrawingMode;
   /**
-   * Erase-mode lasso variant: cut strokes where they cross the lasso and erase
-   * only the enclosed part, instead of deleting fully enclosed strokes only.
+   * Cutting variant of erase mode: a lasso cuts strokes where they cross it and
+   * erases only the enclosed part, and a tap selects only the section of the
+   * stroke up to its nearest crossings. Off = whole strokes only.
    */
-  lassoCut?: boolean;
+  eraseCut?: boolean;
   highlightedStrokeIndex: number | null;
-  onHighlightStroke: (index: number | null) => void;
+  /** Set when only a section of the highlighted stroke is selected. */
+  highlightedTrim?: StrokeTrim | null;
+  onHighlightStroke: (index: number | null, trim?: StrokeTrim | null) => void;
   onDeleteHighlightedStroke?: () => void;
   /**
    * Called when the visible stroke set changes (commit, undo/redo, lasso
@@ -174,8 +178,9 @@ const DRAW_STREAK_RESET_MS = 2000;
 
 export function DrawingCanvas({
   mode,
-  lassoCut = false,
+  eraseCut = false,
   highlightedStrokeIndex,
+  highlightedTrim = null,
   onHighlightStroke,
   onDeleteHighlightedStroke,
   onStrokeCountChange,
@@ -416,7 +421,10 @@ export function DrawingCanvas({
     // Draw highlighted stroke
     if (highlightedStrokeIndex !== null) {
       if (highlightedStrokeIndex < strokes.length) {
-        renderer.drawHighlightedStroke(strokes[highlightedStrokeIndex]);
+        const stroke = strokes[highlightedStrokeIndex];
+        renderer.drawHighlightedStroke(
+          highlightedTrim ? { ...stroke, points: highlightedTrim.section } : stroke,
+        );
       }
     }
 
@@ -468,6 +476,7 @@ export function DrawingCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }, [
     highlightedStrokeIndex,
+    highlightedTrim,
     strokeManager,
     grid,
     guideLines,
@@ -850,7 +859,7 @@ export function DrawingCanvas({
         // highlight so the Delete/Cancel confirmation goes away and the lasso
         // selection is the only thing on screen.
         if (highlightedStrokeIndex !== null) onHighlightStroke(null);
-        lassoRef.current.start(pend.startWorld, lassoCut);
+        lassoRef.current.start(pend.startWorld, eraseCut);
         lassoRef.current.append(worldPoint);
         startMarching();
         recomputeLassoSelection();
@@ -865,7 +874,7 @@ export function DrawingCanvas({
     },
     [
       highlightedStrokeIndex,
-      lassoCut,
+      eraseCut,
       onHighlightStroke,
       startMarching,
       recomputeLassoSelection,
@@ -891,8 +900,18 @@ export function DrawingCanvas({
         pend.startWorld,
         ERASER_THRESHOLD / getCurrentScale(),
       );
-      if (index !== null && index === highlightedStrokeIndex) {
+      const trim =
+        eraseCut && index !== null ? strokeManager.findTrimSection(index, pend.startWorld) : null;
+      // A re-tap confirms only the same section; another section of the same
+      // stroke is a new selection.
+      const isSame =
+        index === highlightedStrokeIndex &&
+        trim?.from === highlightedTrim?.from &&
+        trim?.to === highlightedTrim?.to;
+      if (index !== null && isSame) {
         onDeleteHighlightedStroke?.();
+      } else if (trim) {
+        onHighlightStroke(index, trim);
       } else {
         onHighlightStroke(index);
       }
@@ -905,6 +924,8 @@ export function DrawingCanvas({
     strokeManager,
     getCurrentScale,
     highlightedStrokeIndex,
+    highlightedTrim,
+    eraseCut,
     onDeleteHighlightedStroke,
     onHighlightStroke,
     finishLasso,
