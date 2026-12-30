@@ -22,6 +22,7 @@ import { ToolbarTooltip } from './ToolbarTooltip';
 import {
   Pen,
   Eraser,
+  Scissors,
   Undo2,
   Redo2,
   Trash2,
@@ -70,6 +71,10 @@ import type { Stroke, ReferenceSnapshot } from '../drawing/types';
 // lives in localStorage rather than the autosave draft. Default OFF — an
 // unintended twist while zooming is the failure mode this guards against.
 const PINCH_ROTATE_STORAGE_KEY = 'drawing.pinchRotateEnabled';
+
+// Erase-mode lasso variant ('1' = cut strokes at the lasso, else whole strokes
+// only). A tool preference, so localStorage like the switch above.
+const LASSO_CUT_STORAGE_KEY = 'drawing.lassoCutEnabled';
 
 const LAYER_PANEL_OPEN_STORAGE_KEY = 'drawing.layerPanelOpen';
 const LAYER_PANEL_CORNER_STORAGE_KEY = 'drawing.layerPanelCorner';
@@ -230,6 +235,9 @@ export function DrawingPanel({
   const [, setViewTick] = useState(0);
   const [pinchRotateEnabled, setPinchRotateEnabled] = useState(
     () => loadPref(PINCH_ROTATE_STORAGE_KEY, '0') === '1',
+  );
+  const [lassoCutEnabled, setLassoCutEnabled] = useState(
+    () => loadPref(LASSO_CUT_STORAGE_KEY, '0') === '1',
   );
   const [rotationCommand, setRotationCommand] = useState<RotationCommand | null>(null);
   const rotationSeqRef = useRef(0);
@@ -675,6 +683,27 @@ export function DrawingPanel({
     setHighlightedStrokeIndex(null);
   }, []);
 
+  // Cutting is off while tracing a template: scoring identifies attempts by
+  // stroke, so leftover pieces would not be replaced by the next re-trace.
+  const lassoCutAvailable = !templateStrokes;
+  const lassoCut = lassoCutEnabled && lassoCutAvailable;
+
+  // Pressing the erase button while already erasing switches the lasso variant.
+  // Button only: the E / L keys just select the tool, so a habitual repeat
+  // press can't silently change what the lasso does.
+  const handleEraseButton = useCallback(() => {
+    if (mode === 'erase' && lassoCutAvailable) {
+      savePref(LASSO_CUT_STORAGE_KEY, lassoCutEnabled ? '0' : '1');
+      setLassoCutEnabled(!lassoCutEnabled);
+    }
+    handleEraseTool();
+  }, [mode, lassoCutAvailable, lassoCutEnabled, handleEraseTool]);
+  const eraseLabel = t(lassoCut ? 'eraseCut' : 'erase');
+  const eraseSwitchHint =
+    mode === 'erase' && lassoCutAvailable
+      ? ` — ${t(lassoCut ? 'eraseSwitchToWhole' : 'eraseSwitchToCut')}`
+      : '';
+
   const mod = getModifierPrefix();
 
   useKeyboardShortcuts({
@@ -908,15 +937,16 @@ export function DrawingPanel({
 
         {/* Unified erase/select: tap to select the nearest stroke, drag to
             enclose as a lasso. One button — the lasso is gesture-driven, so it
-            isn't surfaced separately. */}
-        <ToolbarTooltip title={`${t('erase')} (E)`}>
+            isn't surfaced separately. Pressing it again while active switches
+            the lasso between whole-stroke and cutting (scissors icon). */}
+        <ToolbarTooltip title={`${eraseLabel} (E)${eraseSwitchHint}`}>
           <IconButton
             size="small"
-            onClick={handleEraseTool}
-            aria-label={t('erase')}
+            onClick={handleEraseButton}
+            aria-label={eraseLabel}
             sx={eraseSx(mode === 'erase')}
           >
-            <Eraser size={20} />
+            {lassoCut ? <Scissors size={20} /> : <Eraser size={20} />}
           </IconButton>
         </ToolbarTooltip>
 
@@ -1255,6 +1285,7 @@ export function DrawingPanel({
         >
           <DrawingCanvas
             mode={mode}
+            lassoCut={lassoCut}
             highlightedStrokeIndex={highlightedStrokeIndex}
             onHighlightStroke={setHighlightedStrokeIndex}
             onDeleteHighlightedStroke={handleDeleteHighlighted}

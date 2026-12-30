@@ -35,6 +35,11 @@ export type { RotationCommand };
 
 interface DrawingCanvasProps {
   mode: DrawingMode;
+  /**
+   * Erase-mode lasso variant: cut strokes where they cross the lasso and erase
+   * only the enclosed part, instead of deleting fully enclosed strokes only.
+   */
+  lassoCut?: boolean;
   highlightedStrokeIndex: number | null;
   onHighlightStroke: (index: number | null) => void;
   onDeleteHighlightedStroke?: () => void;
@@ -169,6 +174,7 @@ const DRAW_STREAK_RESET_MS = 2000;
 
 export function DrawingCanvas({
   mode,
+  lassoCut = false,
   highlightedStrokeIndex,
   onHighlightStroke,
   onDeleteHighlightedStroke,
@@ -356,7 +362,7 @@ export function DrawingCanvas({
     }
 
     const strokes = strokeManager.getStrokes();
-    const lassoSelected = lassoRef.current.selected;
+    const { selected: lassoSelected, cuts: lassoCuts } = lassoRef.current;
     // Strokes tagged as scored attempts render at reduced opacity so the
     // semi-transparent template guide stays readable underneath when the
     // user starts re-tracing. Highlighted (lasso-preselected or eraser-
@@ -400,6 +406,10 @@ export function DrawingCanvas({
           ? DIMMED_STROKE_OPACITY
           : 1;
       renderer.drawStroke(item.stroke, item.color, undefined, item.opacity * dim);
+      // Cutting lasso: highlight only the part that would be erased.
+      for (const points of lassoCuts?.get(item.index)?.inside ?? []) {
+        renderer.drawHighlightedStroke({ ...item.stroke, points });
+      }
     }
     drawCurrent();
 
@@ -713,6 +723,7 @@ export function DrawingCanvas({
   }, [strokeManager]);
 
   // Apply the just-drawn lasso path: delete every stroke flagged as enclosed
+  // (or, for a cutting lasso, replace crossing strokes by what's outside)
   // and notify the parent so save/undo state refreshes. Reuses the live
   // selection cache (kept up to date by recomputeLassoSelection on each move)
   // so the release path doesn't redo the per-stroke geometry pass.
@@ -723,7 +734,8 @@ export function DrawingCanvas({
       requestRedraw();
       return;
     }
-    strokeManager.lassoDelete(targets);
+    if (targets.kept.size > 0) strokeManager.cutStrokes(targets.deleted, targets.kept);
+    else strokeManager.lassoDelete(targets.deleted);
     // Discrete erase — persist immediately like the undo/redo/clear buttons.
     onStrokeCountChange({ flush: true });
     redrawAll();
@@ -838,7 +850,7 @@ export function DrawingCanvas({
         // highlight so the Delete/Cancel confirmation goes away and the lasso
         // selection is the only thing on screen.
         if (highlightedStrokeIndex !== null) onHighlightStroke(null);
-        lassoRef.current.start(pend.startWorld);
+        lassoRef.current.start(pend.startWorld, lassoCut);
         lassoRef.current.append(worldPoint);
         startMarching();
         recomputeLassoSelection();
@@ -853,6 +865,7 @@ export function DrawingCanvas({
     },
     [
       highlightedStrokeIndex,
+      lassoCut,
       onHighlightStroke,
       startMarching,
       recomputeLassoSelection,

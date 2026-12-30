@@ -27,6 +27,7 @@ function touch(identifier: number, clientX: number, clientY: number): Touch {
 
 interface RenderOpts {
   mode?: DrawingMode;
+  lassoCut?: boolean;
   highlightedStrokeIndex?: number | null;
   placingPerspectiveCenter?: boolean;
 }
@@ -39,6 +40,7 @@ function renderCanvas(strokeManager = new StrokeManager(), opts: RenderOpts = {}
   const view = render(
     <DrawingCanvas
       mode={opts.mode ?? 'pen'}
+      lassoCut={opts.lassoCut}
       highlightedStrokeIndex={opts.highlightedStrokeIndex ?? null}
       onHighlightStroke={onHighlightStroke}
       onDeleteHighlightedStroke={onDeleteHighlightedStroke}
@@ -256,6 +258,41 @@ describe('DrawingCanvas erase mode (unified tap-select / drag-lasso)', () => {
     expect(lassoDelete).toHaveBeenCalledWith([0]);
     expect(onHighlightStroke).not.toHaveBeenCalled(); // never resolved as a tap
     expect(sm.getStrokes()).toHaveLength(0);
+  });
+
+  it('lassoCut: a lasso over one end erases only that end, as one undo step', () => {
+    const sm = new StrokeManager();
+    sm.startStroke({ x: 0, y: 0 });
+    sm.appendStroke({ x: 150, y: 0 });
+    sm.endStroke();
+    const { canvas, onStrokeCountChange } = renderCanvas(sm, { mode: 'erase', lassoCut: true });
+
+    // Client x 100–300 ≡ world x -100–100.
+    fireEvent.touchStart(canvas, {
+      touches: [touch(1, 100, 100)],
+      changedTouches: [touch(1, 100, 100)],
+    });
+    for (const [x, y] of [
+      [300, 100],
+      [300, 200],
+      [100, 200],
+    ]) {
+      fireEvent.touchMove(canvas, {
+        touches: [touch(1, x, y)],
+        changedTouches: [touch(1, x, y)],
+      });
+    }
+    fireEvent.touchEnd(canvas, { touches: [], changedTouches: [touch(1, 100, 200)] });
+
+    expect(sm.getStrokes().map((s) => s.points)).toEqual([
+      [
+        { x: 100, y: 0 },
+        { x: 150, y: 0 },
+      ],
+    ]);
+    expect(onStrokeCountChange).toHaveBeenCalledWith({ flush: true });
+    sm.undo();
+    expect(sm.getStrokes()[0].points[0]).toEqual({ x: 0, y: 0 });
   });
 
   it('starting a lasso clears a pending tap-highlight candidate', () => {

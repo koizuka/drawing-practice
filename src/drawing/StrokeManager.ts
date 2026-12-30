@@ -42,6 +42,21 @@ interface LassoDeleteItem {
 }
 
 /**
+ * One stroke affected by a cutting lasso: the original, its index BEFORE the
+ * cut, and the pieces that took its slot (empty when it was erased entirely).
+ */
+interface StrokeCutItem extends LassoDeleteItem {
+  fragments: Stroke[];
+}
+
+/** A cutting lasso. Same payload on both stacks. */
+interface StrokeCutEntry {
+  type: 'stroke-cut';
+  /** Ascending by index. */
+  items: StrokeCutItem[];
+}
+
+/**
  * An entry on the undo stack records one reversible action.
  *
  * `add` carries the added stroke's `timestamp` so that programmatic
@@ -56,6 +71,7 @@ type UndoEntry =
   | { type: 'add'; timestamp: number }
   | { type: 'delete'; stroke: Stroke; index: number }
   | { type: 'lasso-delete'; items: LassoDeleteItem[] }
+  | StrokeCutEntry
   | { type: 'reference'; prev: ReferenceSnapshot }
   | { type: 'clear'; strokes: Stroke[] }
   | LayerDeleteEntry
@@ -115,6 +131,7 @@ type RedoEntry =
   | { type: 'add'; stroke: Stroke }
   | { type: 'delete'; stroke: Stroke; index: number }
   | { type: 'lasso-delete'; items: LassoDeleteItem[] }
+  | StrokeCutEntry
   | { type: 'reference'; next: ReferenceSnapshot }
   | { type: 'clear'; strokes: Stroke[] }
   | LayerDeleteEntry
@@ -144,6 +161,8 @@ export type ReferenceRestorer = (snapshot: ReferenceSnapshot) => void;
  *
  * - `add` / `delete`: dropped when their stroke was removed.
  * - `lasso-delete`: items filtered; dropped once empty.
+ * - `stroke-cut`: like `lasso-delete`. `removed` must already be closed over
+ *   cut lineages (`expandCutLineage`) so an item never loses only some pieces.
  * - `layer-delete` / `frame-delete` / `frame-add`: stroke lists filtered, but
  *   the entry is kept even when empty — undo still restores the layer / frame.
  * - `clear`: dropped when `dropClear` (tentative-clear commit owns it), kept
@@ -170,6 +189,11 @@ function filterUndoEntriesByStrokes(
         if (items.length > 0) survived.push({ type: 'lasso-delete', items });
         break;
       }
+      case 'stroke-cut': {
+        const items = e.items.filter(keepItem);
+        if (items.length > 0) survived.push({ type: 'stroke-cut', items });
+        break;
+      }
       case 'layer-delete':
       case 'frame-delete':
         survived.push({ ...e, items: e.items.filter(keepItem) });
@@ -188,6 +212,59 @@ function filterUndoEntriesByStrokes(
     }
   }
   return survived;
+}
+
+/**
+ * Close a set of stroke timestamps over cut lineages: once a stroke or any of
+ * its pieces is in the set, the original and all its pieces are (transitively,
+ * for pieces cut again). Dropping only part of a lineage from the undo stack
+ * would leave an `add` with no stroke behind it, or let undoing the cut bring
+ * back a stroke whose remains were already discarded.
+ */
+function expandCutLineage(
+  stack: readonly UndoEntry[],
+  timestamps: ReadonlySet<number>,
+): Set<number> {
+  const out = new Set(timestamps);
+  let before: number;
+  do {
+    before = out.size;
+    for (const e of stack) {
+      if (e.type !== 'stroke-cut') continue;
+      for (const { stroke, fragments } of e.items) {
+        const family = [stroke, ...fragments];
+        if (family.some((s) => out.has(s.timestamp))) {
+          for (const s of family) out.add(s.timestamp);
+        }
+      }
+    }
+  } while (out.size > before);
+  return out;
+}
+
+/** Every stroke object held by history entries (may repeat, may be live too). */
+function strokesInHistory(stack: readonly (UndoEntry | RedoEntry)[]): Stroke[] {
+  return stack.flatMap((e): Stroke[] => {
+    switch (e.type) {
+      case 'add':
+        return 'stroke' in e ? [e.stroke] : [];
+      case 'delete':
+        return [e.stroke];
+      case 'stroke-cut':
+        return e.items.flatMap((it) => [it.stroke, ...it.fragments]);
+      case 'lasso-delete':
+      case 'layer-delete':
+      case 'frame-delete':
+        return e.items.map((it) => it.stroke);
+      case 'clear':
+      case 'frame-add':
+        return e.strokes;
+      case 'reference':
+        return [];
+      default:
+        return e satisfies never;
+    }
+  });
 }
 
 export class StrokeManager {
@@ -409,8 +486,9 @@ export class StrokeManager {
    */
   private commitTentativeClear(): void {
     if (this.tentativeClearState === null) return;
-    const clearedTimestamps = new Set(
-      this.tentativeClearState.savedStrokes.map((s) => s.timestamp),
+    const clearedTimestamps = expandCutLineage(
+      this.undoStack,
+      new Set(this.tentativeClearState.savedStrokes.map((s) => s.timestamp)),
     );
     this.undoStack = filterUndoEntriesByStrokes(this.undoStack, clearedTimestamps, {
       dropClear: true,
@@ -455,6 +533,16 @@ export class StrokeManager {
     if (entry.type === 'lasso-delete') {
       const restored = this.reinsertItems(entry.items);
       this.redoStack.push({ type: 'lasso-delete', items: entry.items });
+      this.bumpMutation();
+      return { kind: 'strokes', strokes: restored };
+    }
+    if (entry.type === 'stroke-cut') {
+      const fragments = new Set(
+        entry.items.flatMap((it) => it.fragments.map((st) => st.timestamp)),
+      );
+      this.strokes = this.strokes.filter((st) => !fragments.has(st.timestamp));
+      const restored = this.reinsertItems(entry.items);
+      this.redoStack.push(entry);
       this.bumpMutation();
       return { kind: 'strokes', strokes: restored };
     }
@@ -552,6 +640,12 @@ export class StrokeManager {
       this.bumpMutation();
       return { kind: 'strokes', strokes: removed };
     }
+    if (entry.type === 'stroke-cut') {
+      this.applyCut(entry.items);
+      this.undoStack.push(entry);
+      this.bumpMutation();
+      return { kind: 'strokes', strokes: entry.items.map((it) => it.stroke) };
+    }
     if (entry.type === 'clear') {
       // Defensive copy: the new tentative-state record gets an independent
       // array from the undo entry, mirroring `tentativeClear()`'s guarantee.
@@ -640,6 +734,8 @@ export class StrokeManager {
    * typically the most recent thing in history, so the surviving stack is
    * either empty or contains only reference entries.
    *
+   * Pieces of a discarded stroke that was cut are discarded with it.
+   *
    * Returns the number of strokes actually removed.
    *
    * **Why this isn't `lassoDelete`**: `lassoDelete` pushes a `lasso-delete`
@@ -649,8 +745,9 @@ export class StrokeManager {
    * whose scoring history has already been cleared, leaving untracked
    * ghosts that break re-trace replacement.
    */
-  discardStrokes(timestamps: ReadonlySet<number>): number {
-    if (timestamps.size === 0 || this.strokes.length === 0) return 0;
+  discardStrokes(targets: ReadonlySet<number>): number {
+    if (targets.size === 0 || this.strokes.length === 0) return 0;
+    const timestamps = expandCutLineage(this.undoStack, targets);
     const before = this.strokes.length;
     this.strokes = this.strokes.filter((s) => !timestamps.has(s.timestamp));
     const removed = before - this.strokes.length;
@@ -722,6 +819,42 @@ export class StrokeManager {
     this.redoStack = [];
     this.bumpMutation();
     return items.map((it) => it.stroke);
+  }
+
+  /**
+   * Commit a cutting lasso as a single undo entry: strokes in `deleted` go
+   * entirely, and each stroke in `kept` (by index) is replaced in place by the
+   * given pieces. Pieces inherit the original's layer / frame and z-position
+   * but get fresh timestamps — a timestamp identifies exactly one stroke.
+   * Returns false when nothing changed.
+   */
+  cutStrokes(
+    deleted: readonly number[],
+    kept: ReadonlyMap<number, readonly (readonly Point[])[]>,
+  ): boolean {
+    const items: StrokeCutItem[] = Array.from(new Set([...deleted, ...kept.keys()]))
+      .filter((i) => i >= 0 && i < this.strokes.length)
+      .sort((a, b) => a - b)
+      .map((index) => {
+        const stroke = this.strokes[index];
+        const fragments = (kept.get(index) ?? [])
+          .map((points) => quantizeStroke({ ...stroke, points: [...points] }))
+          .filter((st) => st.points.length >= 2)
+          .map((st) => ({ ...st, timestamp: this.nextTimestamp() }));
+        return { stroke, index, fragments };
+      });
+    if (items.length === 0) return false;
+    this.applyCut(items);
+    this.undoStack.push({ type: 'stroke-cut', items });
+    this.redoStack = [];
+    this.bumpMutation();
+    return true;
+  }
+
+  /** Swap each item's original for its pieces, located by identity. */
+  private applyCut(items: readonly StrokeCutItem[]): void {
+    const byTimestamp = new Map(items.map((it) => [it.stroke.timestamp, it.fragments]));
+    this.strokes = this.strokes.flatMap((st) => byTimestamp.get(st.timestamp) ?? [st]);
   }
 
   /**
@@ -919,8 +1052,13 @@ export class StrokeManager {
       // Turning sharing off: the strokes drawn while shared move onto the
       // current frame (otherwise they'd fall back to the first frame and
       // vanish from the frame the user is looking at). Mutated IN PLACE so
-      // undo entries holding these same objects stay consistent.
-      for (const s of this.strokes) {
+      // undo entries holding these same objects stay consistent. Strokes that
+      // only exist in the history (erased / cut / undone) move too, or undo /
+      // redo would bring them back on the wrong frame.
+      for (const s of [
+        ...this.strokes,
+        ...strokesInHistory([...this.undoStack, ...this.redoStack]),
+      ]) {
         if (layerIdOf(s) === id && s.frameId === SHARED_FRAME_ID) {
           if (this.currentFrameId === DEFAULT_FRAME_ID) delete s.frameId;
           else s.frameId = this.currentFrameId;
