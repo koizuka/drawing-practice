@@ -341,11 +341,52 @@ describe('DrawingPanel erase button cut variant', () => {
     expect(canvasPropsRef.current!.highlightedStrokeIndex).toBeNull();
   });
 
+  it('drops the selection when a reference change swaps the strokes under it', () => {
+    const { harness } = setup();
+    const sm = harness.sm!;
+    const line = (x: number) => {
+      sm.startStroke({ x, y: 0 });
+      sm.appendStroke({ x: x + 100, y: 0 });
+      sm.endStroke();
+    };
+    act(() => line(0));
+    act(() =>
+      canvasPropsRef.current!.onHighlightStroke(0, { from: 80, to: 100, section: [], kept: [] }),
+    );
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBe(0);
+    // What SplitLayout.changeReference does, then a new stroke at index 0.
+    act(() => {
+      sm.tentativeClear();
+      harness.bumpHistory();
+    });
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBeNull();
+    act(() => {
+      line(500);
+      harness.bumpHistory();
+    });
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBeNull();
+    act(() => canvasPropsRef.current!.onDeleteHighlightedStroke!());
+    expect(sm.getStrokes()).toHaveLength(1);
+  });
+
   it('the E key only selects the tool', () => {
     setup();
     fireEvent.keyDown(document, { key: 'e' });
     fireEvent.keyDown(document, { key: 'e' });
     expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', eraseCut: false });
+  });
+
+  it('ignores a section selection while tracing a template', () => {
+    const { harness } = setup({ templateStrokes: [] });
+    act(() => {
+      addStroke(harness.sm!, 0, 0);
+    });
+    act(() =>
+      canvasPropsRef.current!.onHighlightStroke(0, { from: 1, to: 2, section: [], kept: [] }),
+    );
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBeNull();
+    act(() => canvasPropsRef.current!.onHighlightStroke(0));
+    expect(canvasPropsRef.current!.highlightedStrokeIndex).toBe(0);
   });
 
   it('is off while tracing a template, without losing the preference', () => {

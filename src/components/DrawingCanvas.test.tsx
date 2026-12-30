@@ -295,11 +295,20 @@ describe('DrawingCanvas erase mode (unified tap-select / drag-lasso)', () => {
       highlightedStrokeIndex: 0,
       highlightedTrim,
     });
-    tap(second.canvas, 150); // same stroke, other section
-    expect(second.onDeleteHighlightedStroke).not.toHaveBeenCalled();
-    expect(second.onHighlightStroke).toHaveBeenCalledWith(0, expect.objectContaining({ from: 0 }));
-    tap(second.canvas, 280);
+    tap(second.canvas, 280); // same section
     expect(second.onDeleteHighlightedStroke).toHaveBeenCalledOnce();
+    expect(second.onHighlightStroke).not.toHaveBeenCalled();
+    second.unmount();
+
+    const third = renderCanvas(sm, {
+      mode: 'erase',
+      eraseCut: true,
+      highlightedStrokeIndex: 0,
+      highlightedTrim,
+    });
+    tap(third.canvas, 150); // same stroke, other section
+    expect(third.onDeleteHighlightedStroke).not.toHaveBeenCalled();
+    expect(third.onHighlightStroke).toHaveBeenCalledWith(0, expect.objectContaining({ from: 0 }));
   });
 
   it('eraseCut: a lasso over one end erases only that end, as one undo step', () => {

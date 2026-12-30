@@ -219,15 +219,30 @@ export function DrawingPanel({
   onTraceStrokeStart,
 }: DrawingPanelProps) {
   const [mode, setMode] = useState<DrawingMode>('pen');
-  // Eraser tap candidate: a stroke, or (trim) only a section of it.
-  const [highlight, setHighlight] = useState<{ index: number; trim: StrokeTrim | null } | null>(
-    null,
-  );
+  // Cutting is off while tracing a template: scoring identifies attempts by
+  // stroke, so leftover pieces would not be replaced by the next re-trace.
+  const eraseCutAvailable = !templateStrokes;
+  // Eraser tap candidate: a stroke, or (trim) only a section of it. The stroke
+  // itself is kept to check the index still means the same one: a reference
+  // change swaps the stroke set without going through this panel's handlers.
+  const [pendingHighlight, setHighlight] = useState<{
+    index: number;
+    stroke: Stroke;
+    trim: StrokeTrim | null;
+  } | null>(null);
+  const highlight =
+    pendingHighlight &&
+    strokeManager.getStrokes()[pendingHighlight.index] === pendingHighlight.stroke &&
+    (eraseCutAvailable || !pendingHighlight.trim)
+      ? pendingHighlight
+      : null;
   const highlightedStrokeIndex = highlight?.index ?? null;
   const handleHighlightStroke = useCallback(
-    (index: number | null, trim: StrokeTrim | null = null) =>
-      setHighlight(index === null ? null : { index, trim }),
-    [],
+    (index: number | null, trim: StrokeTrim | null = null) => {
+      const stroke = index === null ? undefined : strokeManager.getStrokes()[index];
+      setHighlight(index === null || !stroke ? null : { index, stroke, trim });
+    },
+    [strokeManager],
   );
   // canUndo/canRedo/strokeCount are computed inline from the strokeManager
   // instance each render rather than mirrored into state. State-mirroring
@@ -695,9 +710,6 @@ export function DrawingPanel({
     setHighlight(null);
   }, []);
 
-  // Cutting is off while tracing a template: scoring identifies attempts by
-  // stroke, so leftover pieces would not be replaced by the next re-trace.
-  const eraseCutAvailable = !templateStrokes;
   const eraseCut = eraseCutEnabled && eraseCutAvailable;
 
   // Pressing the erase button while already erasing switches the cut variant.

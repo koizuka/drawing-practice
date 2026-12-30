@@ -43,10 +43,20 @@ describe('trimStrokeAt', () => {
     const loop = P([0, 0], [100, 0], [100, 40], [50, 40], [50, -30]);
     const tail = trimStrokeAt(loop, [], { x: 50, y: -25 })!;
     expect(tail.section).toEqual(P([50, 0], [50, -30]));
-    expect(tail.kept).toHaveLength(1);
+    expect(tail.kept).toEqual([P([0, 0], [100, 0], [100, 40], [50, 40], [50, 0])]);
     const body = trimStrokeAt(loop, [], { x: 100, y: 20 })!;
     expect(body.section).toEqual(P([50, 0], [100, 0], [100, 40], [50, 40], [50, 0]));
     expect(body.kept).toEqual([P([0, 0], [50, 0]), P([50, 0], [50, -30])]);
+  });
+
+  it('finds the same section on a densely sampled long stroke', () => {
+    const dense = P(...Array.from({ length: 1001 }, (_, i): [number, number] => [i / 2, 0]));
+    const r = trimStrokeAt(dense, [V(120.25), V(401), P([300, 0.05], [300, 20])], {
+      x: 200,
+      y: 1,
+    })!;
+    expect(r.from).toBeCloseTo(120.25);
+    expect(r.to).toBeCloseTo(300);
   });
 
   it('counts a crossing at a sampled point of both strokes once', () => {
