@@ -5,6 +5,7 @@ import {
   pointInPolygon,
   type BoundingBox,
 } from './canvasUtils';
+import { cutStrokePoints, type StrokeCut } from './cutStroke';
 
 /**
  * In-progress erase-mode lasso (free-form selection). Plain mutable state
@@ -24,6 +25,13 @@ export class LassoState {
    */
   selected: Set<number> | null = null;
   /**
+   * Cut mode only: strokes (by index) crossing the path, split at it. Disjoint
+   * from `selected`, which still holds the strokes that go entirely.
+   */
+  cuts: Map<number, StrokeCut> | null = null;
+  /** Latched at `start` so a mode change mid-gesture can't switch semantics. */
+  private cutting = false;
+  /**
    * Marching-ants phase in screen px, advanced per animation frame (the
    * renderer divides by the view scale to get the world-space dash offset).
    */
@@ -38,13 +46,19 @@ export class LassoState {
     return this.points !== null;
   }
 
-  /** Begin a new path at `point`. */
-  start(point: Point): void {
+  /**
+   * Begin a new path at `point`. With `cut`, strokes crossing the path are
+   * split at it and only the enclosed part is erased; otherwise only fully
+   * enclosed strokes are affected.
+   */
+  start(point: Point, cut = false): void {
+    this.cutting = cut;
     this.points = [point];
     const bb = emptyBoundingBox();
     extendBoundingBox(bb, point);
     this.bbox = bb;
     this.selected = null;
+    this.cuts = null;
     this.dashPhase = 0;
   }
 
@@ -60,6 +74,7 @@ export class LassoState {
     this.points = null;
     this.bbox = null;
     this.selected = null;
+    this.cuts = null;
   }
 
   advanceDash(): void {
@@ -68,7 +83,7 @@ export class LassoState {
   }
 
   /**
-   * Recompute which strokes are fully enclosed by the path. Strokes for which
+   * Recompute which strokes the path encloses (or, in cut mode, crosses). Strokes for which
    * `isEditable` is false (other layers / frames, hidden or locked layer) are
    * never selected — the lasso only erases what the tap eraser could.
    */
@@ -77,13 +92,21 @@ export class LassoState {
     const bb = this.bbox;
     if (!polygon || polygon.length < 3 || !bb) {
       this.selected = null;
+      this.cuts = null;
       return;
     }
     const selected = new Set<number>();
+    const cuts = this.cutting ? new Map<number, StrokeCut>() : null;
     for (let i = 0; i < strokes.length; i++) {
       if (!isEditable(strokes[i])) continue;
       const pts = strokes[i].points;
       if (pts.length === 0) continue;
+      if (cuts) {
+        const cut = cutStrokePoints(pts, polygon, bb);
+        if (cut && cut.outside.length > 0) cuts.set(i, cut);
+        else if (cut) selected.add(i);
+        continue;
+      }
       let allInside = true;
       for (const p of pts) {
         if (
@@ -100,18 +123,22 @@ export class LassoState {
       if (allInside) selected.add(i);
     }
     this.selected = selected;
+    this.cuts = cuts;
   }
 
   /**
-   * End the lasso and return the stroke indices to delete (ascending), or
-   * null when nothing is enclosed / the path never closed. Reuses the live
-   * selection, so release doesn't redo the geometry pass.
+   * End the lasso and return what to erase: `deleted` = indices of strokes
+   * that go entirely (ascending), `kept` = the remaining pieces of each cut
+   * stroke by index (always empty outside cut mode). Null when nothing is
+   * enclosed / the path never closed. Reuses the live selection, so release
+   * doesn't redo the geometry pass.
    */
-  finish(): number[] | null {
-    const polygon = this.points;
-    const selected = this.selected;
+  finish(): { deleted: number[]; kept: Map<number, Point[][]> } | null {
+    const { selected, cuts } = this;
     this.clear();
-    if (!polygon || polygon.length < 3 || !selected || selected.size === 0) return null;
-    return Array.from(selected).sort((a, b) => a - b);
+    const kept = new Map<number, Point[][]>();
+    for (const [index, cut] of cuts ?? []) kept.set(index, cut.outside);
+    const deleted = Array.from(selected ?? []).sort((a, b) => a - b);
+    return deleted.length > 0 || kept.size > 0 ? { deleted, kept } : null;
   }
 }

@@ -51,6 +51,8 @@ vi.mock('./Gallery', () => ({
 }));
 
 type StubCanvasProps = {
+  mode: string;
+  lassoCut?: boolean;
   strokeManager: StrokeManager;
   underlayImageUrl?: string | null;
   underlayEnabled?: boolean;
@@ -290,6 +292,42 @@ describe('DrawingPanel autosave flush on discrete edits', () => {
       canvasPropsRef.current!.onStrokeCountChange();
     });
     expect(onStrokesChanged).toHaveBeenCalledWith(undefined);
+  });
+});
+
+describe('DrawingPanel erase button lasso variant', () => {
+  beforeEach(() => localStorage.removeItem('drawing.lassoCutEnabled'));
+  afterEach(() => localStorage.removeItem('drawing.lassoCutEnabled'));
+
+  it('first press selects the tool; pressing again toggles cutting and persists it', () => {
+    const { container, unmount } = setup();
+    fireEvent.click(findIconButton(container, 'lucide-eraser'));
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: false });
+    fireEvent.click(findIconButton(container, 'lucide-eraser'));
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: true });
+    unmount();
+
+    const again = setup();
+    fireEvent.click(findIconButton(again.container, 'lucide-scissors'));
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: true });
+    fireEvent.click(findIconButton(again.container, 'lucide-scissors'));
+    expect(canvasPropsRef.current!.lassoCut).toBe(false);
+  });
+
+  it('the E key only selects the tool', () => {
+    setup();
+    fireEvent.keyDown(document, { key: 'e' });
+    fireEvent.keyDown(document, { key: 'e' });
+    expect(canvasPropsRef.current).toMatchObject({ mode: 'erase', lassoCut: false });
+  });
+
+  it('is off while tracing a template, without losing the preference', () => {
+    localStorage.setItem('drawing.lassoCutEnabled', '1');
+    const { container } = setup({ templateStrokes: [] });
+    fireEvent.click(findIconButton(container, 'lucide-eraser'));
+    fireEvent.click(findIconButton(container, 'lucide-eraser'));
+    expect(canvasPropsRef.current!.lassoCut).toBe(false);
+    expect(localStorage.getItem('drawing.lassoCutEnabled')).toBe('1');
   });
 });
 

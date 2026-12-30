@@ -86,7 +86,7 @@ describe('LassoState', () => {
     const l = new LassoState();
     drawSquare(l);
     l.recomputeSelection([stroke([[1, 1]]), stroke([[50, 50]]), stroke([[9, 9]])], () => true);
-    expect(l.finish()).toEqual([0, 2]);
+    expect(l.finish()).toEqual({ deleted: [0, 2], kept: new Map() });
     expect(l.active).toBe(false);
     expect(l.selected).toBeNull();
   });
@@ -97,6 +97,50 @@ describe('LassoState', () => {
     l.recomputeSelection([stroke([[50, 50]])], () => true);
     expect(l.finish()).toBeNull();
     expect(l.active).toBe(false);
+  });
+
+  it('cut mode splits crossing strokes and fully selects enclosed ones', () => {
+    const l = new LassoState();
+    l.start({ x: 0, y: 0 }, true);
+    l.append({ x: 10, y: 0 });
+    l.append({ x: 10, y: 10 });
+    l.append({ x: 0, y: 10 });
+    const strokes = [
+      stroke([
+        [5, 5],
+        [20, 5],
+      ]),
+      stroke([
+        [2, 2],
+        [8, 8],
+      ]),
+      stroke([
+        [20, 20],
+        [30, 30],
+      ]),
+      stroke([
+        [5, 6],
+        [20, 6],
+      ]),
+    ];
+    l.recomputeSelection(strokes, (s) => s !== strokes[3]);
+    expect([...l.selected!]).toEqual([1]);
+    expect([...l.cuts!.keys()]).toEqual([0]);
+    expect(l.finish()).toEqual({
+      deleted: [1],
+      kept: new Map([
+        [
+          0,
+          [
+            [
+              { x: 10, y: 5 },
+              { x: 20, y: 5 },
+            ],
+          ],
+        ],
+      ]),
+    });
+    expect(l.cuts).toBeNull();
   });
 
   it('start resets the dash phase; advanceDash wraps', () => {
