@@ -285,3 +285,26 @@ jobs:
           source-dir: dist
           base-url: https://koizuka.github.io/drawing-practice
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  fork-preview-notice:
+    # The name is what a fork contributor sees in the PR's check list, next to
+    # the skipped "PR Preview", so it has to carry the message by itself.
+    name: "Fork PR: no preview (expected)"
+    # A job rather than a PR comment: a fork PR's token is read-only, and
+    # pull_request_target, which could comment, is blocked by GitHub's default
+    # policy on public repos (it failed at startup on every PR, forks or not).
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Explain skipped preview
+        env:
+          BODY: |
+            PR ありがとうございます。フォークからの PR では、セキュリティ上の理由（プレビューが本番と同じオリジンで動くため）で PR Preview のデプロイをスキップしています。`PR Preview` が skipped になるのは正常で、対応は不要です。動作確認はローカルの `npm run dev` でお願いします。
+
+            Thanks for the PR! Preview deployments are skipped for PRs from forks for security reasons (previews share an origin with production). A skipped `PR Preview` job is expected, and no action is needed. Please use `npm run dev` to check changes locally.
+        run: |
+          echo "$BODY" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=No PR preview for forks (expected)::PR Preview is skipped for PRs from forks for security reasons. No action is needed."
